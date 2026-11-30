@@ -4,6 +4,9 @@ use super::{
     SessionActor, SwitchReason, TurnAttempt, TurnId, TurnOutcome, TurnStatus,
 };
 
+/// Pause before retrying an agent whose quota already reads usable again.
+const RETRY_COOLDOWN_SECS: i64 = 30;
+
 impl SessionActor {
     pub(super) async fn admit_next(&mut self) {
         if self.running.is_some() || self.paused.is_some() || self.steering.is_some() {
@@ -188,8 +191,16 @@ impl SessionActor {
             turn_id: turn_id.clone(),
             reason: PauseReason::AllAgentsExhausted { agents },
         });
+        // The previous round may have excluded an agent whose quota just reset.
+        let retry_now = self.select_agent(&turn_id).is_some();
         self.paused = Some(turn_id);
-        if let Some(reset) = self.ctx.quota.earliest_reset() {
+        // Cooldown: a quota error can carry an already-passed deadline, which would otherwise retry every second.
+        let reset = if retry_now {
+            Some(now_secs() + RETRY_COOLDOWN_SECS)
+        } else {
+            self.ctx.quota.earliest_reset()
+        };
+        if let Some(reset) = reset {
             let tx = self.tx.clone();
             let wait = u64::try_from(reset - now_secs()).unwrap_or(0) + 1;
             tokio::spawn(async move {

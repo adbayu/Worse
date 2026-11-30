@@ -122,6 +122,9 @@ impl Adapter {
             } => self.choose(session, request, option_id).await,
             Command::Chat(call) => self.chat(call),
             Command::Cancel { session } => {
+                // Steers still waiting for the hub must not outlive this Stop.
+                self.steer_epoch
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 if let Err(error) = self.core.stop(api::SessionId::new(session)).await {
                     self.report("stop", &error);
                 }
@@ -144,7 +147,7 @@ impl Adapter {
                 agent,
                 text,
                 context,
-            } => self.steer(session, agent, text, context).await,
+            } => self.steer(session, agent, text, context),
             Command::SetMode { session, mode } => {
                 self.set_pref(session, Pref::Mode(mode)).await;
             }

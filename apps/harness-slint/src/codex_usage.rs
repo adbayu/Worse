@@ -222,13 +222,19 @@ fn row(value: &Value, account_id: Option<String>) -> Fetched {
                 let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
                 Some(i64::try_from(now).ok()?.saturating_add(seconds))
             });
-        let used_val = used.clamp(0.0, 100.0) as f32;
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .ok()
             .and_then(|d| i64::try_from(d.as_secs()).ok())
             .unwrap_or(0);
-        let reset_label = if used_val <= 0.0 || reset.is_some_and(|at| at <= now) {
+        // A window whose reset time has passed is empty again; classify it by duration like any other.
+        let expired = reset.is_some_and(|at| at > 0 && at <= now);
+        let used_val = if expired {
+            0.0
+        } else {
+            used.clamp(0.0, 100.0) as f32
+        };
+        let reset_label = if used_val <= 0.0 || reset.is_some_and(|at| at <= 0) {
             String::new()
         } else {
             reset.map(resets_in).unwrap_or_default()
@@ -267,22 +273,14 @@ fn row(value: &Value, account_id: Option<String>) -> Fetched {
         .filter(|count| *count >= 0)
         .and_then(|count| i32::try_from(count).ok());
     let reset_eligible = account_id.is_some();
-    let mut summary = Vec::new();
-    if let Some((used, reset)) = &five {
-        summary.push(if reset.is_empty() {
-            format!("5-hour {used:.0}% used")
-        } else {
-            format!("5-hour {used:.0}% used · {reset}")
-        });
-    }
-    if let Some((used, reset)) = &week {
-        summary.push(if reset.is_empty() {
-            format!("Weekly {used:.0}% used")
-        } else {
-            format!("Weekly {used:.0}% used · {reset}")
-        });
-    }
-    let unavailable = five.is_none() && week.is_none();
+    let bars: Vec<_> = [("5-hour", &five), ("Weekly", &week)]
+        .into_iter()
+        .filter_map(|(label, window)| {
+            let (used, reset) = window.as_ref()?;
+            Some((label.to_owned(), *used, reset.clone()))
+        })
+        .collect();
+    let unavailable = bars.is_empty();
     Fetched {
         id: "codex".into(),
         account_id,
@@ -300,8 +298,8 @@ fn row(value: &Value, account_id: Option<String>) -> Fetched {
         reset_count,
         reset_eligible,
         labels: Default::default(),
-        summary: summary.join(" · "),
-        bars: Vec::new(),
+        summary: String::new(),
+        bars,
     }
 }
 
@@ -325,49 +323,4 @@ fn failed(error: &str) -> Fetched {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::row;
-    use serde_json::json;
-
-    #[test]
-    fn duration_metadata_wins_over_window_position() {
-        for (primary, secondary, expected) in [
-            (Some(300), Some(10_080), (Some(20.0), Some(80.0))),
-            (Some(10_080), Some(300), (Some(80.0), Some(20.0))),
-            (Some(10_080), None, (Some(80.0), Some(20.0))),
-            (None, Some(300), (Some(80.0), Some(20.0))),
-            (None, None, (Some(20.0), Some(80.0))),
-            (Some(60), Some(300), (Some(80.0), None)),
-            (Some(60), None, (None, Some(80.0))),
-            (Some(300), Some(300), (Some(20.0), None)),
-        ] {
-            let result = row(
-                &json!({
-                    "rateLimits": {
-                        "primary": { "usedPercent": 20, "windowDurationMins": primary },
-                        "secondary": { "usedPercent": 80, "windowDurationMins": secondary }
-                    }
-                }),
-                None,
-            );
-            assert_eq!(
-                (
-                    result.five.map(|(used, _)| used),
-                    result.week.map(|(used, _)| used)
-                ),
-                expected,
-                "primary duration {primary:?}, secondary duration {secondary:?}",
-            );
-        }
-    }
-
-    #[test]
-    fn reset_request_requires_account_but_no_local_usage_threshold() {
-        let data = json!({
-            "rateLimits": { "primary": { "usedPercent": 5 } },
-            "rateLimitResetCredits": { "availableCount": 1 }
-        });
-        assert!(!row(&data, None).reset_eligible);
-        assert!(row(&data, Some("test-account".into())).reset_eligible);
-    }
-}
+mod tests;

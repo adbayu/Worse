@@ -237,7 +237,8 @@ fn remote_limit(f: &Fetched) -> serde_json::Value {
         "weekUsed": used(&f.week), "weekReset": reset(&f.week),
         "opusUsed": used(&f.opus),
         "sessionLabel": f.labels[0], "weekLabel": f.labels[1], "opusLabel": f.labels[2],
-        "bars": f.bars.iter().map(|(label, used, reset)| serde_json::json!({
+        // Codex windows already ship as session/week; its bars would draw them twice on the phone.
+        "bars": f.bars.iter().filter(|_| f.id != "codex").map(|(label, used, reset)| serde_json::json!({
             "label": label, "used": f64::from(*used), "reset": reset,
         })).collect::<Vec<_>>(),
     })
