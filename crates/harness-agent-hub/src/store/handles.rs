@@ -83,6 +83,11 @@ pub(crate) fn load_quota(c: &Connection) -> Result<HashMap<AgentId, QuotaState>,
         set_setting(&tx, migration, "1")?;
         tx.commit()?;
     }
+    c.execute(
+        "UPDATE agent_quota SET resets_at = updated_at + ?1
+         WHERE agent_id = 'codex' AND state = 'exhausted' AND resets_at IS NULL",
+        [crate::quota::CODEX_USAGE_LIMIT_WINDOW_SECS],
+    )?;
     let mut statement = c.prepare("SELECT agent_id,state,resets_at,reason FROM agent_quota")?;
     let rows = statement
         .query_map([], |r| {
@@ -182,4 +187,36 @@ pub(crate) fn save_pref(
         params![session.as_str(), agent.as_str(), kind, key, value],
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_codex_quota_gets_reset_time() -> Result<(), HubError> {
+        let connection = Connection::open_in_memory()?;
+        connection.execute_batch(crate::store::SCHEMA)?;
+        set_setting(&connection, "migration.codexQuotaRetry.v2", "1")?;
+        let codex = AgentId::new("codex");
+        let other = AgentId::new("other");
+        let quota = QuotaState::Exhausted {
+            resets_at: None,
+            reason: "usage limit".into(),
+        };
+        for agent in [&codex, &other] {
+            save_quota(&connection, agent, &quota, 100)?;
+        }
+
+        let loaded = load_quota(&connection)?;
+        assert_eq!(
+            loaded.get(&codex),
+            Some(&QuotaState::Exhausted {
+                resets_at: Some(100 + crate::quota::CODEX_USAGE_LIMIT_WINDOW_SECS),
+                reason: "usage limit".into(),
+            })
+        );
+        assert_eq!(loaded.get(&other), Some(&quota));
+        Ok(())
+    }
 }

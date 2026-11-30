@@ -185,6 +185,10 @@ struct Adapter {
     permissions: HashMap<u64, PendingPermission>,
     next_request: u64,
     fleet: super::fleet::Fleet,
+    /// Steers go through one worker so they reach the hub in order; each carries the Stop epoch it was sent in.
+    steer_tx: mpsc::UnboundedSender<(u64, api::SendMessage)>,
+    /// Bumped by every Stop: the worker drops steers queued before it so none lands on a later turn.
+    steer_epoch: Arc<std::sync::atomic::AtomicU64>,
 }
 
 /// Find hits per call (the hub caps at 500).

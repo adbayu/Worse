@@ -70,17 +70,19 @@ impl Adapter {
         }
     }
 
-    /// Steer = the message goes to the head of the queue (the hub emits `QueueChanged`, mirrored as `Event::Queue`).
-    pub(super) async fn steer(
-        &mut self,
+    /// Queues the steer on the ordered worker: the ACP acknowledgement can arrive after a Stop command, so the
+    /// command loop must not wait for it, and a Stop issued later must still win over this steer.
+    pub(super) fn steer(
+        &self,
         session: String,
         agent: AgentId,
         text: String,
         context: Vec<api::ContextItem>,
     ) {
         let request = self.send_request(session, agent, text, context);
-        if let Err(error) = self.core.steer(request).await {
-            self.report("steer", &error);
+        let issued = self.steer_epoch.load(std::sync::atomic::Ordering::SeqCst);
+        if self.steer_tx.send((issued, request)).is_err() {
+            self.emit(Event::Error("steer: the steering worker stopped".into()));
         }
     }
 

@@ -148,7 +148,19 @@ pub(super) async fn drive_setup(
     } else {
         plan.own
     };
-    let applied = apply_prefs(&connection, &native, &target, applied).await;
+    let strict_mode = is_codex(ctx, agent);
+    let applied = match apply_prefs(&connection, &native, &target, applied, strict_mode).await {
+        Ok(applied) => applied,
+        Err(error) => {
+            // Keep the fresh mode list so the UI does not keep offering the mode that was just refused.
+            if let Some(result) = &advertised {
+                ctx.record_advertised(agent, |a| a.merge_response(result))
+                    .await;
+            }
+            ctx.pool.release(agent, connection.generation()).await;
+            return Err(error);
+        }
+    };
     Ok(Ready {
         agent: agent.clone(),
         connection,
@@ -159,6 +171,15 @@ pub(super) async fn drive_setup(
     })
 }
 
+/// Codex agents (any id with the codex dialect) must not run under a permission mode they refused.
+fn is_codex(ctx: &HubCtx, agent: &AgentId) -> bool {
+    ctx.specs
+        .get(agent)
+        .map_or(agent.as_str() == "codex", |spec| {
+            spec.dialect == crate::agents::ErrorDialect::Codex
+        })
+}
+
 /// Sends the set calls that bring the native session from `applied` to `target`, awaiting each before the
 /// prompt is sent. A refused call is logged and stays pending (retried before the next turn).
 async fn apply_prefs(
@@ -166,7 +187,8 @@ async fn apply_prefs(
     native: &str,
     target: &Prefs,
     mut applied: Prefs,
-) -> Prefs {
+    strict_mode: bool,
+) -> Result<Prefs, AgentErrorInfo> {
     for (method, params) in target.calls_from(&applied, native) {
         match connection.call(method, params.clone()).await {
             Ok(_) => {
@@ -182,6 +204,16 @@ async fn apply_prefs(
                 }
             }
             Err(error) => {
+                if strict_mode && method == "session/set_mode" {
+                    return Err(AgentErrorInfo {
+                        code: Some(error.code),
+                        message: format!(
+                            "Codex refused the requested permission mode: {}",
+                            error.message
+                        ),
+                        data: error.data,
+                    });
+                }
                 // Newer agents (Claude Code ACP) list their models only as the `model` config option.
                 if let Some(model) = params.get("modelId").and_then(Value::as_str) {
                     let retry = json!({"sessionId": native, "configId": "model", "value": model});
@@ -198,5 +230,5 @@ async fn apply_prefs(
             }
         }
     }
-    applied
+    Ok(applied)
 }

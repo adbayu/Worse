@@ -1,5 +1,5 @@
 import { Theme } from "../theme/tokens.slint";
-import { Icon, IconButton, Icons, MenuShell } from "../components/controls.slint";
+import { Icon, IconButton, Icons, IconsFill, MenuShell } from "../components/controls.slint";
 import { AgentRow, PermOption, QueueRow } from "../models.slint";
 import { OrchLiveUi } from "../orchestra/live.slint";
 import { ChatUi } from "./globals.slint";
@@ -124,6 +124,11 @@ export component ChatDock inherits HorizontalLayout {
             feedback => {
                 ChatUi.deny-feedback(root.perm-request);
             }
+        }
+        if root.perm-visible && root.running: IconButton {
+            icon: IconsFill.stop;
+            label: @tr("Stop");
+            clicked => { root.stop(); }
         }
         if ChatUi.parent-id != "": SubagentBar { }
         if ChatUi.plan.length > 0: StatusPanel { }
