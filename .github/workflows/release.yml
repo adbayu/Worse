@@ -15,7 +15,7 @@ on:
         description: "Existing release tag to build and attach to (e.g. v0.1.2)"
         required: true
       platforms:
-        description: "windows, linux, macos or all"
+        description: "all, or a comma list of windows, linux, macos (e.g. linux,macos)"
         required: false
         default: all
       macos_runner:
@@ -44,7 +44,7 @@ jobs:
 
   windows:
     needs: release
-    if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.platforms == 'all' || github.event.inputs.platforms == 'windows' }}
+    if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.platforms == 'all' || contains(github.event.inputs.platforms, 'windows') }}
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -93,7 +93,7 @@ jobs:
 
   linux:
     needs: release
-    if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.platforms == 'all' || github.event.inputs.platforms == 'linux' }}
+    if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.platforms == 'all' || contains(github.event.inputs.platforms, 'linux') }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -149,7 +149,7 @@ jobs:
 
   macos:
     needs: release
-    if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.platforms == 'all' || github.event.inputs.platforms == 'macos' }}
+    if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.platforms == 'all' || contains(github.event.inputs.platforms, 'macos') }}
     runs-on: ${{ github.event.inputs.macos_runner || 'macos-15' }}
     # Two release builds (arm64 + x86_64) run back to back, ~50 min each.
     timeout-minutes: 150
