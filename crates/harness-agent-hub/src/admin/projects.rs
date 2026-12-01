@@ -45,25 +45,26 @@ impl Hub {
     }
 
     /// Asks each live actor of `ids` to retire (registry lock held by the caller). The first busy one aborts.
+    /// Retired sessions also drop their path claims and peer state.
     pub(super) async fn retire(
+        &self,
         actors: &mut HashMap<SessionId, ActorTx>,
         ids: &[SessionId],
     ) -> ApiResult<()> {
+        let coord = &self.ctx.subagents.coord;
         for id in ids {
-            let Some(tx) = actors.get(id).cloned() else {
-                continue;
-            };
-            let (reply, rx) = oneshot::channel();
-            if tx.send(ActorMsg::Cmd(SessionCmd::Retire(reply))).is_err() {
-                actors.remove(id);
-                continue;
-            }
-            match rx.await {
-                Ok(Err(error)) => return Err(error),
-                Ok(Ok(())) | Err(_) => {
-                    actors.remove(id);
+            if let Some(tx) = actors.get(id).cloned() {
+                let (reply, rx) = oneshot::channel();
+                if tx.send(ActorMsg::Cmd(SessionCmd::Retire(reply))).is_ok() {
+                    if let Ok(Err(error)) = rx.await {
+                        return Err(error);
+                    }
                 }
+                actors.remove(id);
             }
+            // 修复：归档/删除的会话不再工作，释放它的路径声明，避免其他会话一直看到冲突。
+            coord.release(id, &[]);
+            coord.peers.forget(id);
         }
         Ok(())
     }
@@ -88,7 +89,7 @@ impl Hub {
                     Ok(ids)
                 })
                 .await?;
-            Self::retire(&mut actors, &ids).await?;
+            self.retire(&mut actors, &ids).await?;
             self.delete_rows(ids).await?;
         }
         let now = now_ms();

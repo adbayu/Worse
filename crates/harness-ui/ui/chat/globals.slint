@@ -173,6 +173,11 @@ export global ChatUi {
     in-out property <int> mention-index;
     callback draft-edited(string);
     callback mention-pick(int);
+    // The popup belongs to an extra chat widget's prompt box (its session; "" = the main composer). That widget
+    // reports its draft (session, text) and picks a row (session, index → its new draft).
+    in property <string> mention-pane;
+    callback pane-draft-edited(string, string);
+    callback pane-mention-pick(string, int) -> string;
     in property <[ChipRow]> chips;
     callback remove-chip(int);
     // An OS file drag is over the window (winit HoveredFile); cleared on drop or cancel.

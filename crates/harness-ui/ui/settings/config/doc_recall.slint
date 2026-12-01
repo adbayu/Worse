@@ -115,6 +115,18 @@ export component RecallBody inherits VerticalLayout {
                 }
             }
         }
+        SettingRow {
+            title: "Hand-over history";
+            description: "How much of the earlier conversation an agent gets when it joins a session (another agent, a failover, or a restart it cannot resume). It stays in that agent's context and is re-read on every turn, so a smaller hand-over uses less of your plan. Newest turns stay word for word; older ones are summarised.";
+            Segmented {
+                options: [{ id: "16000", label: "Short" }, { id: "40000", label: "Normal" }, { id: "120000", label: "Full" }];
+                current: RecallUi.handover <= 16000 ? "16000" : RecallUi.handover <= 40000 ? "40000" : "120000";
+                chip-pad: 12px;
+                select(id) => {
+                    RecallUi.set-handover(id.to-float());
+                }
+            }
+        }
     }
     // Add by hand.
     DCard {

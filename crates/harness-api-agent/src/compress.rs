@@ -12,14 +12,14 @@ use crate::llm;
 
 /// Budget of the context sent to the model, in characters (~100k tokens).
 pub const VIEW_CHARS: usize = 400_000;
+/// Once over [`VIEW_CHARS`], folding goes down to this, so the following requests share a stable prefix.
+const VIEW_LOW_CHARS: usize = 280_000;
 /// Originals kept on disk before the oldest turns are dropped for good.
 const ARCHIVE_CHARS: usize = 8_000_000;
 /// Newest messages never folded automatically.
 pub const KEEP_TAIL: usize = 8;
 /// A listed compressible range is split at an assistant step once it holds this much.
 const RANGE_SPLIT_CHARS: usize = 30_000;
-const AUTO_SUMMARY_CHARS: usize = 6_000;
-const DIGEST_CHARS: usize = 3_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fold {
@@ -296,7 +296,13 @@ impl Folds {
     /// Makes the history fit: folds the oldest ranges with a mechanical digest while the view is over budget,
     /// then drops whole oldest turns while the view or the archive is still too large.
     pub fn fit(&mut self, messages: &mut Vec<Value>) {
-        while self.view_size(messages) > VIEW_CHARS {
+        // 修复：原来超过预算后每次只折叠到刚好低于上限，下一次请求加入工具结果又超出，于是几乎每个请求都折叠
+        // 一段、并改写第一段折叠摘要；系统提示之后的前缀每次都变，提示缓存只命中系统提示，长会话缓存率极低。
+        // 现在一旦超出就折叠到低水位，之后很多个请求前缀不变，缓存能持续命中。
+        if self.view_size(messages) <= VIEW_CHARS && total_size(messages) <= ARCHIVE_CHARS {
+            return;
+        }
+        while self.view_size(messages) > VIEW_LOW_CHARS {
             let limit = messages.len().saturating_sub(KEEP_TAIL);
             let Some(&(start, end)) = self.ranges(messages, limit).first() else {
                 break;
@@ -314,8 +320,7 @@ impl Folds {
                 break;
             }
         }
-        let total = |m: &[Value]| m.iter().map(llm::message_size).sum::<usize>();
-        while self.view_size(messages) > VIEW_CHARS || total(messages) > ARCHIVE_CHARS {
+        while self.view_size(messages) > VIEW_CHARS || total_size(messages) > ARCHIVE_CHARS {
             let base = self.base;
             let Some(cut) = (1..messages.len()).find(|&i| {
                 let at = base + abs(i);
@@ -332,65 +337,15 @@ impl Folds {
     }
 }
 
-fn join_capped(old: &str, new: &str) -> String {
-    let joined = format!("{old}\n{new}");
-    let count = joined.chars().count();
-    if count <= AUTO_SUMMARY_CHARS {
-        return joined;
-    }
-    let tail: String = joined.chars().skip(count - AUTO_SUMMARY_CHARS).collect();
-    format!("(older digest lines dropped; context_search still finds them)\n{tail}")
+fn total_size(messages: &[Value]) -> usize {
+    messages.iter().map(llm::message_size).sum()
 }
 
-/// Mechanical summary of a range, used when the context overflowed before the model folded it.
-pub fn digest(messages: &[Value]) -> String {
-    let mut out = String::from(
-        "(automatic digest written by Harness when the context filled up; context_search or \
-         context_decompress recover the full messages)",
-    );
-    let mut omitted = 0usize;
-    for message in messages {
-        let content = llm::content_text(message.get("content")).unwrap_or_default();
-        let mut lines = Vec::new();
-        match role(message) {
-            "user" => lines.push(format!("User: {}", clip(&content, 400))),
-            "assistant" => {
-                if !content.trim().is_empty() {
-                    lines.push(format!("Assistant: {}", clip(&content, 400)));
-                }
-                for call in message
-                    .get("tool_calls")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                {
-                    lines.push(format!(
-                        "  called {}({})",
-                        call["function"]["name"].as_str().unwrap_or_default(),
-                        clip(
-                            call["function"]["arguments"].as_str().unwrap_or_default(),
-                            160
-                        )
-                    ));
-                }
-            }
-            "tool" => lines.push(format!("    result: {}", clip(&content, 200))),
-            _ => {}
-        }
-        for line in lines {
-            if out.len() + line.len() + 1 > DIGEST_CHARS {
-                omitted += 1;
-            } else {
-                out.push('\n');
-                out.push_str(&line);
-            }
-        }
-    }
-    if omitted > 0 {
-        let _ = write!(out, "\n… {omitted} more lines omitted");
-    }
-    out
-}
+#[path = "compress_digest.rs"]
+mod digest;
+
+pub use digest::digest;
+use digest::join_capped;
 
 #[cfg(test)]
 #[path = "compress_tests.rs"]

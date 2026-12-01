@@ -6,6 +6,7 @@ import { Button, Icon, IconButton, Icons, MenuItem, MenuShell, SectionLabel, Sta
 import { ListView } from "std-widgets.slint";
 import { ThinScrollbar } from "../components/thin_scrollbar.slint";
 import { Theme } from "../theme/tokens.slint";
+import { Look } from "../theme/look.slint";
 import { AccountCard, SessionSearch } from "./account_card.slint";
 import { SessionItem } from "./session_item.slint";
 
@@ -86,11 +87,14 @@ export component Sidebar inherits Rectangle {
                 }
             }
         }
-        SessionSearch { }
-        Rectangle {
-            height: 8px;
+        // Layout › Sidebar actions: "list" and "icons" put Search elsewhere (SidebarActions / the title row).
+        if Look.sidebar-actions == "button" || root.show-new: SessionSearch {
+            height: Look.compact ? 30px : 34px;
         }
-        HorizontalLayout {
+        Rectangle {
+            height: Look.section-labels || Look.sidebar-actions == "button" ? 8px : 2px;
+        }
+        if Look.section-labels: HorizontalLayout {
             height: 28px;
             padding-left: 10px;
             SectionLabel {
@@ -148,7 +152,7 @@ export component Sidebar inherits Rectangle {
             height: 6px;
         }
         // Account card (design 01): avatar, workspace name, plan usage track, settings gear.
-        AccountCard {
+        if Look.account-card: AccountCard {
             initial: root.initial;
             workspace: root.workspace;
             open-settings => { root.open-settings(); }

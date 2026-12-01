@@ -123,6 +123,14 @@ impl AgentPool {
         let env = crate::tools::with_path(&plan.env);
         let connection = AcpConnection::spawn(&program, &plan.args, &env, generation, on_exit)
             .map_err(|e| format!("failed to start {}: {e}", plan.spec.display_name))?;
+        let env_names: Vec<String> = env.iter().map(|(k, _)| k.clone()).collect();
+        crate::debug_log::spawned(
+            agent.as_str(),
+            connection.pid(),
+            &program.to_string_lossy(),
+            &plan.args,
+            &env_names,
+        );
         if let Err(error) = connection.initialize().await {
             connection.shutdown().await;
             self.emit_runtime(agent, AgentRuntimeState::Crashed, None);

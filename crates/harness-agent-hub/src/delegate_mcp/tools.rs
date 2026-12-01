@@ -124,6 +124,14 @@ pub(crate) fn tool_list(child: bool) -> Value {
             }}
         },
         claim,
-        release
+        release,
+        {
+            "name": "message_peer",
+            "description": "Send a short message to another Harness session (not a subagent) that works in the same project folder at the same time, e.g. a forked chat: what you are about to change, or a request to keep off some files. It arrives in that session's next Harness tool result or at the start of its next turn. claim_paths and release_paths results list the running sessions and their messages to you.",
+            "inputSchema": {"type": "object", "properties": {
+                "session": {"type": "string", "description": "The other session's id; omit to reach every session running in this folder."},
+                "text": {"type": "string", "description": "The message (at most 4000 characters)."}
+            }, "required": ["text"]}
+        }
     ])
 }

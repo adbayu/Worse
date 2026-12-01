@@ -11,6 +11,7 @@ use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer};
 
 use crate::ui::{AppWindow, MediaUi};
 
+mod audio;
 mod playback;
 mod probe;
 mod video;

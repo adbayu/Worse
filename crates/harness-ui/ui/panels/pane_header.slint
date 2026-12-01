@@ -1,0 +1,76 @@
+// Header of a side-pane tab shown as its own grid widget (Files, Overview): the same full-width bar as the Live
+// and Git widgets: a tinted icon badge, a title with a subtitle line, and optional action buttons on the right.
+import { Theme } from "../theme/tokens.slint";
+import { Icon } from "../components/controls.slint";
+
+export component PaneHeader inherits HorizontalLayout {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> subtitle;
+    // One action button (empty `action-label`: none).
+    in property <image> action-icon;
+    in property <string> action-label;
+    callback action();
+    height: 46px;
+    padding-top: 2px;
+    padding-bottom: 4px;
+    padding-left: 12px;
+    padding-right: 8px;
+    spacing: 10px;
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        width: 26px;
+        height: 26px;
+        border-radius: 8px;
+        background: Theme.accent-fg.with-alpha(0.14);
+        Icon {
+            source: root.icon;
+            size: 13px;
+            tint: Theme.accent-fg;
+        }
+    }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 1px;
+        Text {
+            height: 18px;
+            vertical-alignment: center;
+            text: root.title;
+            font-size: Theme.ui-caption;
+            font-weight: Theme.weight-semibold;
+            color: Theme.foreground;
+            overflow: elide;
+        }
+        if root.subtitle != "": Text {
+            height: 15px;
+            text: root.subtitle;
+            font-size: Theme.ui-xs + 1px;
+            color: Theme.foreground-subtlest;
+            overflow: elide;
+        }
+    }
+    if root.action-label != "": Rectangle {
+        y: (parent.height - self.height) / 2;
+        width: 30px;
+        height: 30px;
+        border-radius: 8px;
+        background: ata.has-hover ? Theme.hover : transparent;
+        accessible-role: button;
+        accessible-label: root.action-label;
+        accessible-action-default => {
+            root.action();
+        }
+        Icon {
+            source: root.action-icon;
+            size: 14px;
+            tint: ata.has-hover ? Theme.foreground : Theme.icon-subtle;
+        }
+        ata := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.action();
+            }
+        }
+    }
+}

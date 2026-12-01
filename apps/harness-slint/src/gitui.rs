@@ -21,7 +21,7 @@ use harness_core_api::workspace::{
     CommitResult, GitBranches, GitLogPage, GitLogRow, PushProgress, PushResult, SwitchOutcome,
 };
 use harness_core_api::ApiError;
-use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 
 use crate::panels::{git, GitCall, GitReply};
 use crate::ui::{AppWindow, BranchRow, ChatUi, GitUi, GraphRow, PanelGit};

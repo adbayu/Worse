@@ -16,12 +16,14 @@ export component ChatTranscript inherits Rectangle {
     in property <string> workspace-name;
     in-out property <bool> stick-bottom;
     in-out property <string> draft;
+    // An extra chat on the grid: find and "load earlier" belong to the main chat only.
+    in property <bool> pane;
     callback open-link(string);
     // Find: estimate the scroll position of the matching row first (unrealized rows have estimated heights), then
     // the row itself corrects it from its real y once it is instantiated (see the chat list delegate).
     property <int> find-seq: ChatUi.find-seq;
     changed find-seq => {
-        if ChatUi.find-row >= 0 && root.chat.length > 0 {
+        if !root.pane && ChatUi.find-row >= 0 && root.chat.length > 0 {
             root.stick-bottom = false;
             chat-list.content-y = max(chat-list.visible-height - chat-list.content-height, min(0px, -(chat-list.content-height * ChatUi.find-row / root.chat.length) + 48px));
         }
@@ -31,7 +33,7 @@ export component ChatTranscript inherits Rectangle {
         chat-list.content-y = max(chat-list.visible-height - chat-list.content-height, min(0px, -y + 48px));
     }
     vertical-stretch: 1;
-    if root.chat.length == 0: EmptyState {
+    if root.chat.length == 0 && !root.pane: EmptyState {
         width: parent.width;
         height: parent.height;
         place: root.workspace-name;
@@ -78,7 +80,7 @@ export component ChatTranscript inherits Rectangle {
                 root.stick-bottom = true;
             }
             self.last-y = self.content-y;
-            if ChatUi.has-earlier && !self.anchoring && !root.stick-bottom && self.content-y > -400px {
+            if !root.pane && ChatUi.has-earlier && !self.anchoring && !root.stick-bottom && self.content-y > -400px {
                 self.anchoring = true;
                 self.prev-h = self.content-height;
                 ChatUi.load-earlier();
@@ -92,7 +94,7 @@ export component ChatTranscript inherits Rectangle {
             padding-left: root.chat-pad;
             padding-right: root.chat-pad;
             // 查找定位第二步：匹配行实例化（或匹配切换到已存在的行）时按真实 y 精确滚动。
-            property <bool> hit: ChatUi.find-open && item.id == ChatUi.find-id;
+            property <bool> hit: !root.pane && ChatUi.find-open && item.id == ChatUi.find-id;
             property <int> seq: ChatUi.find-seq;
             init => {
                 if self.hit {
@@ -126,7 +128,7 @@ export component ChatTranscript inherits Rectangle {
             active: list-area.has-hover;
         }
     }
-    if ChatUi.find-open: FindBar {
+    if ChatUi.find-open && !root.pane: FindBar {
         x: parent.width - self.width - 12px;
         y: 8px;
         width: min(380px, parent.width - 24px);

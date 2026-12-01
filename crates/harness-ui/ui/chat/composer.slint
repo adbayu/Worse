@@ -7,6 +7,8 @@ import { AgentLogo, AgentMark } from "../components/agent_logo.slint";
 import { Button, Icon, IconButton, Icons, IconsFill, MenuItem, MenuShell, Tag } from "../components/controls.slint";
 import { SettingsUi } from "../settings/globals.slint";
 import { Theme } from "../theme/tokens.slint";
+import { Look } from "../theme/look.slint";
+import { Frost } from "../theme/backdrop.slint";
 import { ChipStrip, ComposerToolbar } from "./composer_parts.slint";
 import { WorkLibraryUi } from "../work/work_page.slint";
 import { DraftChips, DraftUi } from "./draft_chips.slint";
@@ -27,14 +29,20 @@ export component Composer inherits VerticalLayout {
     }
     // Composer box, modelled on the Antigravity desktop composer: a flat card with a quiet border that
     // brightens on focus, the new-session chips (project, checkout) on top, the input, then the toolbar.
+    // Settings › Appearance › Layout: "glass" makes the box translucent (frosted over a wallpaper) with a glass rim.
+    property <bool> glassy: Look.composer-style == "glass";
     pill := Rectangle {
-        border-radius: Theme.radius-lg;
-        background: Theme.composer;
+        border-radius: Look.box-radius;
+        background: root.glassy ? (Theme.dark ? #ffffff10 : #ffffffa6) : Theme.composer;
         border-width: 1px;
-        border-color: Theme.composer-border;
+        border-color: root.glassy ? Theme.glass-rim : Theme.composer-border;
         drop-shadow-blur: 18px;
         drop-shadow-offset-y: 6px;
         drop-shadow-color: Theme.shadow-composer-color.with-alpha(0.25);
+        if root.glassy && Look.has-wallpaper: Frost {
+            radius: pill.border-radius;
+            veil: 0.24;
+        }
         Rectangle {
             border-radius: parent.border-radius;
             inner-shadow-blur: Theme.glass-inner-blur;
@@ -68,7 +76,7 @@ export component Composer inherits VerticalLayout {
                                 return accept;
                             }
                             // @ / 弹出列表打开时，方向键、Enter/Tab 与 Esc 由弹出列表处理。
-                            if ChatUi.mention-open {
+                            if ChatUi.mention-open && ChatUi.mention-pane == "" {
                                 if event.text == Key.DownArrow {
                                     ChatUi.mention-index = Math.mod(ChatUi.mention-index + 1, max(1, ChatUi.mention-rows.length));
                                     return accept;

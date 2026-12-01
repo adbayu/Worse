@@ -5,7 +5,9 @@ import { AsciiArt, GlyphAnim } from "../components/ascii.slint";
 import { Button, Icon, IconButton, Icons, MenuItem, MenuShell, SectionLabel, StatusDot } from "../components/controls.slint";
 import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme/tokens.slint";
+import { Look } from "../theme/look.slint";
 import { AccountCard, SessionSearch } from "./account_card.slint";
+import { GridUi } from "../layout/grid_ui.slint";
 
 export component SessionItem inherits Rectangle {
     in property <SessionRow> s;
@@ -21,7 +23,11 @@ export component SessionItem inherits Rectangle {
     callback group-menu(string, length, length);
     // Section header above the first row: Pinned, a user group (color dot, collapse, menu) or a timeline
     // group (ZCode task list: Today / Yesterday / Previous 7 days …). id == "": collapsed group header only.
-    height: (root.s.header != "" ? (root.s.header == "group" || root.s.header == "project" ? 36px : 30px) : 0px) + (root.s.id != "" ? 49px : 0px);
+    // Settings › Appearance › Layout: session-meta "none" drops the agent/time line and shortens the row.
+    property <bool> meta: Look.session-meta != "none";
+    // Ctrl held when the row was pressed: the click opens the session in a new grid chat widget.
+    property <bool> ctrl;
+    height: (root.s.header != "" ? (root.s.header == "group" || root.s.header == "project" ? 36px : 30px) : 0px) + (root.s.id != "" ? (root.meta ? (Look.compact ? 40px : 49px) : (Look.compact ? 28px : 34px)) : 0px);
     VerticalLayout {
         padding-bottom: root.s.id != "" ? 2px : 0px;
         if root.s.header == "project": Rectangle {
@@ -188,16 +194,30 @@ export component SessionItem inherits Rectangle {
             accessible-action-default => {
                 root.open-session(root.s.id);
             }
-            Rectangle {
+            // Grid: the colour of the chat widget showing this session (a bar on the left edge); lit while the
+            // widget is hovered.
+            if root.s.slot > 0 && GridUi.peeks.length > 0: Rectangle {
+                x: 2px;
+                y: parent.height * 0.2;
+                width: 3px;
+                height: parent.height * 0.6;
+                border-radius: 1.5px;
+                background: GridUi.slot-color(root.s.slot);
+            }
+            if root.s.slot > 0 && GridUi.hover-slot == root.s.slot: Rectangle {
+                border-radius: Theme.radius-md;
+                background: GridUi.slot-color(root.s.slot).with-alpha(0.12);
+            }
+            if Look.agent-dot: Rectangle {
                 x: 10px;
-                y: 14px;
+                y: root.meta ? (Look.compact ? 10px : 14px) : (parent.height - self.height) / 2;
                 width: 7px;
                 height: 7px;
                 border-radius: 3.5px;
                 background: AgentTint.of(root.s.agents);
             }
             VerticalLayout {
-                padding-left: 28px;
+                padding-left: Look.agent-dot ? 28px : 12px;
                 padding-right: sta.has-hover || more-btn.hovered || archive-btn.hovered || root.s.active ? 64px : 10px;
                 alignment: center;
                 spacing: 1px;
@@ -229,8 +249,8 @@ export component SessionItem inherits Rectangle {
                         accessible-label: "unread";
                     }
                 }
-                Text {
-                    text: root.s.agents != "" ? root.s.agents + " · " + ChatUi.ago(root.s.ago-unit, root.s.ago-n) : ChatUi.ago(root.s.ago-unit, root.s.ago-n);
+                if root.meta: Text {
+                    text: root.s.agents != "" && Look.session-meta == "full" ? root.s.agents + " · " + ChatUi.ago(root.s.ago-unit, root.s.ago-n) : ChatUi.ago(root.s.ago-unit, root.s.ago-n);
                     font-size: Theme.ui-sm - 1px;
                     color: Theme.muted;
                     overflow: elide;
@@ -238,15 +258,32 @@ export component SessionItem inherits Rectangle {
                 }
             }
             sta := TouchArea {
-                mouse-cursor: root.drag-id != "" ? grabbing : pointer;
+                mouse-cursor: root.drag-id != "" || GridUi.link-id != "" ? grabbing : pointer;
+                changed has-hover => {
+                    if self.has-hover {
+                        GridUi.hover-session = root.s.id;
+                    } else if GridUi.hover-session == root.s.id {
+                        GridUi.hover-session = "";
+                    }
+                }
                 clicked => {
-                    if !root.dragged {
+                    if root.ctrl && Look.grid {
+                        GridUi.open-new(root.s.id);
+                    } else if !root.dragged {
                         root.open-session(root.s.id);
                     }
                 }
                 moved => {
+                    // Grid: drag sideways onto the grid to show the session in a chat widget (grid_ui `link`).
+                    if self.pressed && Look.grid && root.drag-id == "" && (GridUi.link-id != "" || abs(self.mouse-x - self.pressed-x) > 12px) {
+                        GridUi.link-id = root.s.id;
+                        GridUi.link-title = root.s.title != "" ? root.s.title : @tr("Untitled session");
+                        GridUi.link-x = self.absolute-position.x + self.mouse-x;
+                        GridUi.link-y = self.absolute-position.y + self.mouse-y;
+                        root.dragged = true;
+                    }
                     // Drag to a group (ZCode task list): starts after 8px; the drop list shows the targets.
-                    if self.pressed && ChatUi.groups.length > 0 && (root.drag-id != "" || abs(self.mouse-y - self.pressed-y) > 8px) {
+                    if self.pressed && GridUi.link-id == "" && ChatUi.groups.length > 0 && (root.drag-id != "" || abs(self.mouse-y - self.pressed-y) > 8px) {
                         root.drag-id = root.s.id;
                         root.dragged = true;
                         root.drag-y = self.absolute-position.y + self.mouse-y - root.origin-y;
@@ -255,6 +292,16 @@ export component SessionItem inherits Rectangle {
                 pointer-event(event) => {
                     if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
                         root.dragged = false;
+                        root.ctrl = event.modifiers.control;
+                    }
+                    if event.button == PointerEventButton.left && event.kind == PointerEventKind.up && GridUi.link-id != "" {
+                        if GridUi.link-over() {
+                            GridUi.link(GridUi.link-id, GridUi.link-col(), GridUi.link-row());
+                        }
+                        GridUi.link-id = "";
+                    }
+                    if event.button == PointerEventButton.middle && event.kind == PointerEventKind.up && Look.grid {
+                        GridUi.open-new(root.s.id);
                     }
                     if event.button == PointerEventButton.left && event.kind == PointerEventKind.up && root.drag-id != "" {
                         if root.drag-y >= root.drop-top {

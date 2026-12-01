@@ -16,7 +16,9 @@ impl UiState {
         if self.turn.keep_unread.as_deref() != Some(summary.id.as_str()) {
             self.turn.keep_unread = None;
         }
-        self.active = Some(summary.id.clone());
+        let previous = self.active.replace(summary.id.clone());
+        // 网格上的其他聊天组件若钉着这个会话，就和主聊天交换（主聊天的旧会话移过去）。
+        crate::grid_layout::session_opened(&summary.id, previous.as_deref());
         self.opened_title.clone_from(&summary.title);
         self.set_workspace(&summary.workspace_path);
         if let Some(existing) = self.summaries.iter_mut().find(|s| s.id == summary.id) {
@@ -65,7 +67,6 @@ impl UiState {
         }));
         crate::chat::set_workspace(&path);
         crate::live::set_workspace(&path);
-        crate::security::set_workspace(&path);
         crate::settings::recall::set_workspace(&path);
         crate::settings::graph::set_workspace(&self.window, &path);
         crate::panels::set_workspace(path);
@@ -240,5 +241,15 @@ impl UiState {
         }
         self.refresh_agents();
         self.refresh_sessions();
+        // 修复：每次启动拉取一次实时额度，自动清除切换账号或已恢复后残留在数据库里的限额状态。
+        if !self.agent_list.is_empty() && std::env::var("HARNESS_UI_CORE").as_deref() != Ok("fake")
+        {
+            thread_local! {
+                static STARTUP_USAGE_CHECKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+            }
+            if !STARTUP_USAGE_CHECKED.with(|done| done.replace(true)) {
+                crate::plan_usage::refresh();
+            }
+        }
     }
 }

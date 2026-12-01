@@ -60,6 +60,7 @@ pub fn install(window: &AppWindow, home: &Path, workspace: &Path) {
     ui.set_auto_recall(config.recall);
     ui.set_auto_capture(config.capture);
     ui.set_concise(config.concise);
+    ui.set_handover(handover(config));
 
     let c = ctx.clone();
     ui.on_refresh(move || reload(&c, None));
@@ -115,8 +116,18 @@ pub fn install(window: &AppWindow, home: &Path, workspace: &Path) {
     ui.on_set_auto_recall(move |on| set_config(&c, move |config| config.recall = on));
     let c = ctx.clone();
     ui.on_set_auto_capture(move |on| set_config(&c, move |config| config.capture = on));
-    let c = ctx;
+    let c = ctx.clone();
     ui.on_set_concise(move |on| set_config(&c, move |config| config.concise = on));
+    let c = ctx;
+    ui.on_set_handover(move |chars| {
+        let chars = u32::try_from(chars).unwrap_or(0);
+        set_config(&c, move |config| config.handover = chars);
+    });
+}
+
+/// The hand-over budget in effect (characters), for the page.
+fn handover(config: recall::Config) -> i32 {
+    i32::try_from(harness_agent_hub::catchup::history_budget(config.handover)).unwrap_or(i32::MAX)
 }
 
 fn run(work: impl FnOnce() + Send + 'static) {
@@ -149,6 +160,7 @@ fn set_config(ctx: &Ctx, change: impl FnOnce(&mut recall::Config) + Send + 'stat
             ui.set_auto_recall(config.recall);
             ui.set_auto_capture(config.capture);
             ui.set_concise(config.concise);
+            ui.set_handover(handover(config));
             if let Some(error) = failed {
                 ui.set_note(format!("Could not save the setting: {error}").into());
             }

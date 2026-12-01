@@ -1,0 +1,290 @@
+// Widget grid chrome (Look.grid): clean borderless cards (no permanent topbars), a floating hover pill at the
+// top-center of each widget to move, resize or close it, a landing ghost, and the toast.
+import { GridUi, GridCell } from "grid_ui.slint";
+import { Theme } from "../theme/tokens.slint";
+import { Look } from "../theme/look.slint";
+import { Frost } from "../theme/backdrop.slint";
+import { Icon, Icons } from "../components/controls.slint";
+import { SidePane } from "../panels/side_pane.slint";
+import { FileRow } from "../models.slint";
+import { ChatPeek } from "chat_peek.slint";
+import { Edges } from "grid_edges.slint";
+
+component Frame inherits Rectangle {
+    in property <GridCell> item;
+    property <bool> dragging: GridUi.drag-id == root.item.id;
+    // 修复：Sessions 卡片在 app.slint 里画在网格之前，这里的半透明填充盖在它的内容上面，整张卡片（文字、图标）发暗。
+    // 现在 Sessions 由 SidebarCard 自己在内容下面画同样的填充（finish "pane"），这里的框不填充。
+    property <bool> own-card: root.item.id == "sessions";
+    // Chat widgets wear their slot colour once there is more than one; lit while linking (grid_ui `lit`).
+    property <bool> tinted: root.item.slot > 0 && GridUi.peeks.length > 0;
+    property <bool> lit: GridUi.lit(root.item);
+    x: GridUi.x(root.item);
+    y: GridUi.y(root.item);
+    width: GridUi.w(root.item);
+    height: GridUi.h(root.item);
+    border-radius: Look.card-radius;
+    background: root.own-card ? transparent : Look.pane-style == "solid" ? Theme.glass-strong : Theme.panel;
+    border-width: root.lit ? 2px : 1px;
+    border-color: root.dragging ? Theme.accent-fg : root.lit ? GridUi.slot-color(root.item.slot) : root.tinted ? GridUi.slot-color(root.item.slot).with-alpha(0.55) : root.own-card ? transparent : Theme.glass-rim;
+    animate border-color { duration: 120ms; }
+    // 修复：卡片背景是半透明的 Theme.panel，阴影画在卡片下面并透过卡片显示：模糊阴影中间最暗、边缘变淡，
+    // 看起来像卡片里面还有一块更暗的圆角框，顶部和四周留出一圈亮边（Live / Overview / Files 的顶栏不"满"）。
+    // 和 Sessions 卡片一样（SidebarCard `shadow: false`），网格卡片不画阴影。
+    drop-shadow-blur: 0px;
+    clip: true;
+    // 修复：卡片填充只有 4% 白，壁纸的亮部（例如黑洞的光环）直接透出来，卡片顶部一截发亮、下面发暗，看起来像缝隙；
+    // 和主聊天输入框 / 侧边面板一样，有壁纸时卡片下面垫一层磨砂（模糊的壁纸 + 遮罩），亮度均匀。
+    if Look.has-wallpaper && Look.pane-style != "solid" && !root.own-card: Frost {
+        radius: root.border-radius;
+    }
+}
+
+// Cards; drawn below the widgets' content.
+export component GridFrames inherits Rectangle {
+    for c in GridUi.widgets: Frame {
+        item: c;
+    }
+}
+
+// Floating top-center handle: an unobtrusive grab notch at rest that expands on hover into a pill to move the
+// widget (drag the pill) or close it. Resizing is on the widget's edges (grid_edges.slint).
+component DragPill inherits Rectangle {
+    in property <GridCell> item;
+    property <bool> dragging: GridUi.drag-id == root.item.id;
+    property <bool> hot: ta.has-hover || xta.has-hover || root.dragging;
+    // Hovering a chat widget's pill lights up its session row.
+    changed hot => {
+        if root.item.slot > 0 {
+            GridUi.hover-slot = root.hot ? root.item.slot : 0;
+        }
+    }
+    x: GridUi.x(root.item) + (GridUi.w(root.item) - self.width) / 2;
+    y: GridUi.y(root.item) + 2px;
+    width: root.hot ? clamp(pill-row.preferred-width + 14px, 72px, max(72px, GridUi.w(root.item) - 24px)) : 40px;
+    height: root.hot ? 22px : 10px;
+    border-radius: 11px;
+    background: root.hot ? Theme.glass-strong : transparent;
+    border-width: root.hot ? 1px : 0px;
+    border-color: root.dragging ? Theme.accent-fg : Theme.border;
+    drop-shadow-blur: root.hot ? 12px : 0px;
+    drop-shadow-color: Theme.glass-shadow;
+    clip: true;
+    ta := TouchArea {
+        mouse-cursor: root.dragging ? MouseCursor.grabbing : MouseCursor.grab;
+        pointer-event(e) => {
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                GridUi.drag-dx = 0px;
+                GridUi.drag-dy = 0px;
+                GridUi.drag-id = root.item.id;
+            }
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.up && root.dragging {
+                if abs(GridUi.drag-dx) < 4px && abs(GridUi.drag-dy) < 4px {
+                    GridUi.drag-id = "";
+                } else {
+                    GridUi.moved(root.item.id, GridUi.drop-col(root.item), GridUi.drop-row(root.item));
+                }
+            }
+        }
+        // The pill follows the pointer, so the offset grows by the pointer's move inside it.
+        moved => {
+            if self.pressed && root.dragging {
+                GridUi.drag-dx += self.mouse-x - self.pressed-x;
+                GridUi.drag-dy += self.mouse-y - self.pressed-y;
+            }
+        }
+    }
+    if !root.hot: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 3px;
+        width: 24px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: Theme.foreground.with-alpha(0.22);
+    }
+    pill-row := HorizontalLayout {
+        visible: root.hot;
+        padding-left: 7px;
+        padding-right: 4px;
+        spacing: 5px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            source: Icons.grip-vertical;
+            size: 11px;
+            tint: root.dragging ? Theme.accent-fg : Theme.icon-subtle;
+        }
+        if root.item.slot > 0 && GridUi.peeks.length > 0: Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 7px;
+            height: 7px;
+            border-radius: 3.5px;
+            background: GridUi.slot-color(root.item.slot);
+        }
+        Text {
+            text: root.item.title;
+            font-size: Theme.ui-xs + 1px;
+            font-weight: Theme.weight-semibold;
+            color: Theme.foreground;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 16px;
+            height: 16px;
+            border-radius: 8px;
+            background: xta.has-hover ? Theme.hover : transparent;
+            accessible-role: button;
+            accessible-label: @tr("Close widget");
+            accessible-action-default => {
+                GridUi.close(root.item.id);
+            }
+            Icon {
+                source: Icons.x;
+                size: 10px;
+                tint: xta.has-hover ? Theme.foreground : Theme.icon-subtlest;
+            }
+            xta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    GridUi.close(root.item.id);
+                }
+            }
+        }
+    }
+}
+
+// Edge resize strips, floating pills, the landing ghost and the toast; drawn above the widgets' content.
+export component GridOverlay inherits Rectangle {
+    for c in GridUi.widgets: Rectangle {
+        // Where the dragged or resized widget will snap to.
+        if c.id == GridUi.drag-id || c.id == GridUi.size-id: Rectangle {
+            x: (c.id == GridUi.size-id ? GridUi.size-col(c) : GridUi.drop-col(c)) * GridUi.cw();
+            y: (c.id == GridUi.size-id ? GridUi.size-row(c) : GridUi.drop-row(c)) * GridUi.ch();
+            width: (c.id == GridUi.size-id ? GridUi.drop-w(c) : c.w) * GridUi.cw() - GridUi.gap;
+            height: (c.id == GridUi.size-id ? GridUi.drop-h(c) : c.h) * GridUi.ch() - GridUi.gap;
+            border-radius: Look.card-radius;
+            border-width: 1.5px;
+            border-color: Theme.accent-fg;
+            background: Theme.accent-fg.with-alpha(0.08);
+        }
+        // Invisible resize strips on every edge and corner; drawn below the pill so the pill keeps its drag.
+        Edges {
+            item: c;
+        }
+        DragPill {
+            item: c;
+        }
+    }
+    // A session row dragged onto the grid: the cell it lands on (an empty spot makes a new chat there) and
+    // its title under the pointer.
+    if GridUi.link-id != "" && GridUi.link-over(): Rectangle {
+        x: GridUi.link-col() * GridUi.cw();
+        y: GridUi.link-row() * GridUi.ch();
+        width: GridUi.cw() - GridUi.gap;
+        height: GridUi.ch() - GridUi.gap;
+        border-radius: 8px;
+        border-width: 1.5px;
+        border-color: Theme.accent-fg;
+        background: Theme.accent-fg.with-alpha(0.1);
+    }
+    if GridUi.link-id != "": Rectangle {
+        x: GridUi.link-x - GridUi.desk-x + 14px;
+        y: GridUi.link-y - GridUi.desk-y + 10px;
+        width: min(260px, link-text.preferred-width + 24px);
+        height: 28px;
+        border-radius: 14px;
+        background: Theme.glass-strong;
+        border-width: 1px;
+        border-color: Theme.accent-fg;
+        drop-shadow-blur: 14px;
+        drop-shadow-color: Theme.glass-shadow;
+        link-text := Text {
+            text: GridUi.link-title;
+            font-size: Theme.ui-sm;
+            color: Theme.foreground;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    if GridUi.toast != "": Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - 24px;
+        width: min(parent.width - 32px, toast-text.preferred-width + 32px);
+        height: 36px;
+        border-radius: 18px;
+        background: Theme.glass-strong;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 16px;
+        drop-shadow-color: Theme.glass-shadow;
+        toast-text := Text {
+            text: GridUi.toast;
+            font-size: Theme.ui-sm;
+            color: Theme.foreground;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Timer {
+            interval: 2800ms;
+            running: GridUi.toast != "";
+            triggered => {
+                GridUi.toast = "";
+            }
+        }
+    }
+}
+
+// One side-pane tab as a widget body.
+component Pane inherits SidePane {
+    in property <GridCell> cell;
+    single: true;
+    tab: root.cell.id;
+    x: GridUi.x(root.cell);
+    y: GridUi.body-y(root.cell);
+    width: GridUi.w(root.cell);
+    height: GridUi.body-h(root.cell);
+}
+
+// Files, terminal, git, live, overview and work widgets. One `if` each (not a `for`), so a widget keeps its
+// state while others move.
+export component GridPanes inherits Rectangle {
+    in property <[FileRow]> files;
+    in property <string> workspace;
+    callback toggle(int);
+    if GridUi.files.shown: Pane {
+        cell: GridUi.files;
+        files: root.files;
+        workspace: root.workspace;
+        toggle(i) => { root.toggle(i); }
+    }
+    if GridUi.terminal.shown: Pane {
+        cell: GridUi.terminal;
+    }
+    if GridUi.git.shown: Pane {
+        cell: GridUi.git;
+    }
+    if GridUi.live.shown: Pane {
+        cell: GridUi.live;
+    }
+    if GridUi.overview.shown: Pane {
+        cell: GridUi.overview;
+        workspace: root.workspace;
+    }
+    if GridUi.work.shown: Pane {
+        cell: GridUi.work;
+    }
+    // Extra chat widgets pinned to sessions, and the timer that keeps their glances fresh.
+    for p in GridUi.peeks: ChatPeek {
+        view: p;
+    }
+    Timer {
+        interval: 2s;
+        running: GridUi.peeks.length > 0;
+        triggered => {
+            GridUi.refresh-peeks();
+        }
+    }
+}

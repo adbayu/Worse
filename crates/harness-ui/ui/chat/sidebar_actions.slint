@@ -1,0 +1,162 @@
+// The top of the sidebar in its three looks (Settings › Appearance › Layout › Sidebar actions):
+// "button" = the large New session button (search box below it, in Sidebar), "list" = plain menu rows,
+// "icons" = nothing here (SidebarCard puts small icons in the title row).
+import { Theme } from "../theme/tokens.slint";
+import { Look } from "../theme/look.slint";
+import { Icon, Icons } from "../components/controls.slint";
+import { ChatUi } from "./globals.slint";
+
+// One plain row: icon, label, an optional shortcut hint.
+component ActionRow inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <string> hint;
+    callback clicked();
+    callback right-clicked();
+    height: Look.compact ? 28px : 32px;
+    border-radius: Theme.radius-md;
+    background: ta.has-hover ? Theme.hover : Theme.hover.with-alpha(0);
+    animate background { duration: Theme.dur-hover; easing: ease-out-quint; }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => {
+        root.clicked();
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 10px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            size: Theme.icon-sm;
+            tint: ta.has-hover ? Theme.foreground : Theme.icon-subtle;
+        }
+        Text {
+            text: root.text;
+            font-size: Theme.ui-caption;
+            color: ta.has-hover ? Theme.foreground : Theme.foreground-subtle;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+            accessible-role: none;
+        }
+        if root.hint != "" && ta.has-hover: Text {
+            text: root.hint;
+            font-size: Theme.ui-xs + 1px;
+            color: Theme.foreground-subtlest;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+        pointer-event(event) => {
+            if event.button == PointerEventButton.right && event.kind == PointerEventKind.up {
+                root.right-clicked();
+            }
+        }
+    }
+}
+
+export component SidebarActions inherits VerticalLayout {
+    callback new-session();
+    // x, y in window coordinates
+    callback open-new-menu(length, length);
+    padding-left: Look.sidebar-actions == "list" ? 6px : 12px;
+    padding-right: Look.sidebar-actions == "list" ? 6px : 12px;
+    padding-bottom: Look.sidebar-actions == "icons" ? 0px : 4px;
+    spacing: 1px;
+    // New session: white primary row; right click or the chevron opens the options menu.
+    if Look.sidebar-actions == "button": HorizontalLayout {
+        height: Look.compact ? 30px : 32px;
+        spacing: 6px;
+        new-btn := Rectangle {
+            horizontal-stretch: 1;
+            border-radius: Theme.radius-md;
+            background: nbta.has-hover ? Theme.primary-hover : Theme.primary;
+            drop-shadow-blur: 10px;
+            drop-shadow-offset-y: 3px;
+            drop-shadow-color: Theme.primary-shadow;
+            animate background { duration: Theme.dur-hover; easing: ease-out-quint; }
+            accessible-role: button;
+            accessible-label: @tr("New session");
+            accessible-action-default => {
+                root.new-session();
+            }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 6px;
+                Icon {
+                    source: Icons.plus;
+                    size: Theme.icon-xs;
+                    tint: Theme.primary-foreground;
+                }
+                Text {
+                    text: @tr("New session");
+                    font-size: Theme.ui-caption;
+                    font-weight: Theme.weight-semibold;
+                    color: Theme.primary-foreground;
+                    vertical-alignment: center;
+                    accessible-role: none;
+                }
+            }
+            nbta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.new-session();
+                }
+                pointer-event(event) => {
+                    if event.button == PointerEventButton.right && event.kind == PointerEventKind.up {
+                        root.open-new-menu(self.absolute-position.x, self.absolute-position.y + self.height + 4px);
+                    }
+                }
+            }
+        }
+        Rectangle {
+            width: 32px;
+            border-radius: Theme.radius-md;
+            background: nmta.has-hover ? Theme.surface-hover : Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+            animate background { duration: Theme.dur-hover; easing: ease-out-quint; }
+            accessible-role: button;
+            accessible-label: "New session options";
+            accessible-action-default => {
+                root.open-new-menu(new-btn.absolute-position.x, new-btn.absolute-position.y + new-btn.height + 4px);
+            }
+            Icon {
+                source: Icons.chevron-down;
+                size: Theme.icon-xs;
+                tint: Theme.icon-subtle;
+            }
+            nmta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.open-new-menu(new-btn.absolute-position.x, new-btn.absolute-position.y + new-btn.height + 4px);
+                }
+            }
+        }
+    }
+    if Look.sidebar-actions == "list": ActionRow {
+        icon: Icons.plus;
+        text: @tr("New session");
+        clicked => {
+            root.new-session();
+        }
+        right-clicked => {
+            root.open-new-menu(self.absolute-position.x, self.absolute-position.y + self.height + 4px);
+        }
+    }
+    if Look.sidebar-actions == "list": ActionRow {
+        icon: Icons.search;
+        text: @tr("Search");
+        hint: "Ctrl K";
+        clicked => {
+            ChatUi.palette-open = true;
+        }
+    }
+}

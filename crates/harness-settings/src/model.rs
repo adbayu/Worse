@@ -210,6 +210,9 @@ pub struct GeneralSettings {
     pub last_workspace: Option<String>,
     /// Open Harness when the user signs in (settings S1 "Launch at startup").
     pub launch_at_startup: bool,
+    /// Debug mode: record every message Harness sends to agents (prompts with Harness's injected context,
+    /// session setup, MCP servers, token usage) to `<home>/logs/debug/`, viewable in Settings › Debug.
+    pub debug_mode: bool,
 }
 
 impl Default for GeneralSettings {
@@ -232,6 +235,7 @@ impl Default for GeneralSettings {
             auto_compact: true,
             last_workspace: None,
             launch_at_startup: false,
+            debug_mode: false,
         }
     }
 }
@@ -308,6 +312,36 @@ pub struct AppearanceSettings {
     pub wallpaper_blur: u16,
     /// How much of the canvas colour lies over the wallpaper, percent 0..=95.
     pub wallpaper_dim: u16,
+    /// Sidebar card: "glass" | "solid" | "clear".
+    pub sidebar_style: String,
+    /// Colour wash over the sidebar card, "#RRGGBB" ("" = theme default).
+    pub sidebar_tint: String,
+    /// Prompt box: "glass" | "solid".
+    pub composer_style: String,
+    /// Side panel (files, git, terminal): "glass" | "solid".
+    pub pane_style: String,
+    /// Card corners: "square" | "soft" | "round".
+    pub corners: String,
+    /// Line under each sidebar session title: "full" (agent · time) | "time" | "none".
+    pub session_meta: String,
+    /// Agent-colour dot before each sidebar session.
+    pub agent_dot: bool,
+    /// Account card (workspace, plan usage, settings) at the bottom of the sidebar.
+    pub account_card: bool,
+    /// Top of the sidebar: "button" (large New session button + search box) | "list" | "icons".
+    pub sidebar_actions: String,
+    /// Sidebar title row: "full" (mascot + name) | "logo" | "none".
+    pub brand: String,
+    /// Back / forward arrows in the sidebar title row.
+    pub nav_arrows: bool,
+    /// The "Sessions" header (with its New group button) above the list.
+    pub section_labels: bool,
+    /// Snap layout: "classic" | "mirror" (sessions on the right) | "focus" (no sidebar) | "ide" (sessions,
+    /// editor, chat) | "studio" (sessions, chat, editor) | "code" (editor and chat only) | "grid" (the
+    /// user's own widget grid, `grid_layout`).
+    pub arrangement: String,
+    /// Widgets of the "grid" arrangement: `id:col,row,w,h` joined by `;` on a 12×12 grid ("" = default).
+    pub grid_layout: String,
 }
 
 impl Default for AppearanceSettings {
@@ -335,6 +369,20 @@ impl Default for AppearanceSettings {
             wallpaper_path: String::new(),
             wallpaper_blur: 8,
             wallpaper_dim: 55,
+            sidebar_style: "glass".into(),
+            sidebar_tint: String::new(),
+            composer_style: "solid".into(),
+            pane_style: "glass".into(),
+            corners: "soft".into(),
+            session_meta: "full".into(),
+            agent_dot: true,
+            account_card: true,
+            sidebar_actions: "button".into(),
+            brand: "full".into(),
+            nav_arrows: true,
+            section_labels: true,
+            arrangement: "classic".into(),
+            grid_layout: String::new(),
         }
     }
 }

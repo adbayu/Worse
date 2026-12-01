@@ -21,10 +21,9 @@ export component FileTree inherits Rectangle {
                     accessible-label: f.name;
                     accessible-expandable: f.is-dir;
                     accessible-expanded: f.expanded;
+                    // Folders expand; files open in Live (Rust decides, `toggle_file`).
                     accessible-action-default => {
-                        if f.is-dir {
-                            root.toggle(i);
-                        }
+                        root.toggle(i);
                     }
                     HorizontalLayout {
                         padding-left: 6px + f.depth * 14px;
@@ -54,9 +53,7 @@ export component FileTree inherits Rectangle {
                     fta := TouchArea {
                         mouse-cursor: pointer;
                         clicked => {
-                            if f.is-dir {
-                                root.toggle(i);
-                            }
+                            root.toggle(i);
                         }
                     }
                 }

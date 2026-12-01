@@ -2,6 +2,7 @@ use super::{
     item_id, markdown, one_line, thumbs, tool_status, turn_status, ChatItem, FileReq, FileRow,
     Item, ItemId, ListDir, Model, ModelRc, Notice, Rc, UiState, VecModel,
 };
+use std::path::PathBuf;
 
 impl UiState {
     pub(super) fn chat_item(&mut self, id: ItemId, item: &Item) -> ChatItem {
@@ -158,12 +159,13 @@ impl UiState {
         self.update_row(id, |row| row.text = full.as_str().into());
     }
 
-    pub(super) fn toggle_file(&mut self, index: usize) {
-        let Some(row) = self.files.row_data(index) else {
-            return;
-        };
+    /// Folders expand or collapse here; a file row returns its path (the caller shows it in Live after
+    /// this borrow ends).
+    pub(super) fn toggle_file(&mut self, index: usize) -> Option<PathBuf> {
+        let row = self.files.row_data(index)?;
         if !row.is_dir {
-            return;
+            // 修复：内置编辑器已删除，文件行改为在 Live 中打开（返回路径，由调用方在 borrow 结束后处理）。
+            return self.file_paths.get(index).cloned();
         }
         if row.expanded {
             let mut end = index + 1;
@@ -192,5 +194,6 @@ impl UiState {
                 depth: row.depth + 1,
             }));
         }
+        None
     }
 }

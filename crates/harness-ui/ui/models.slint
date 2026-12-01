@@ -108,6 +108,8 @@ export struct SessionRow {
     header-count: int,
     collapsed: bool,
     worktree: bool,
+    // Grid chat widget showing this session: 0 none, 1 the main chat, 2..4 an extra chat (GridUi.slot-color).
+    slot: int,
 }
 
 // state: 0 available, 1 not installed, 2 limit reached.

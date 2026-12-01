@@ -70,6 +70,10 @@ impl UiState {
                     }
                 }
             }
+            Event::Peek(peek) => {
+                let agent = self.agent_name(&peek.agent);
+                crate::grid_layout::peek(&peek, &agent);
+            }
             Event::SessionOpened {
                 session,
                 items,

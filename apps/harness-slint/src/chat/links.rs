@@ -1,5 +1,6 @@
 //! Ctrl+click on a Markdown link in the transcript: local paths and `file://` URIs open with the OS
-//! default app. External URLs, UNC shares and remote `file://` hosts are ignored.
+//! default app, `http(s)://` links in the default browser. Other schemes, UNC shares and remote
+//! `file://` hosts are ignored.
 
 use super::hooks::{open_path, workspace_path};
 use super::{with_state, Path, PathBuf};
@@ -102,7 +103,11 @@ pub fn open_link(raw: &str) {
             Some(Ok(path)) => return open_safe(&path.to_string_lossy()),
             Some(Err(relative)) if relative.is_empty() => return,
             Some(Err(relative)) => target = relative,
-            // External URLs are not local files.
+            // 修复：聊天里的外部链接（Ctrl+点击）什么都不做；http/https 链接现在用默认浏览器打开。
+            None if matches!(url.scheme(), "http" | "https") => {
+                return crate::remote::open_url(url.as_str());
+            }
+            // Other schemes (javascript:, ms-settings:…) never run from agent output.
             None if target.contains("://") => return,
             None => {}
         }

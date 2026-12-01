@@ -11,6 +11,7 @@ use crate::ui::{AppWindow, ChatUi, PlanLimit};
 mod claude;
 use claude::fetch_one;
 mod codex_reset;
+mod reconcile;
 mod row;
 pub(crate) use codex_reset::redeem_codex_reset;
 use row::{now_ms, sv, title_case, to_row, window_of};
@@ -206,12 +207,24 @@ fn fetch(window: slint::Weak<AppWindow>, list: Vec<Account>, agy: Vec<crate::agy
             .find(|row| row.id == "codex")
             .and_then(|row| row.account_id.clone());
         let _ = slint::invoke_from_event_loop(move || {
-            STATE.with(|cell| {
-                if let Some(s) = cell.borrow_mut().as_mut() {
+            let active_agy: HashSet<String> = STATE.with(|cell| {
+                let mut cell = cell.borrow_mut();
+                if let Some(s) = cell.as_mut() {
                     s.busy = false;
                     s.last = Some(Instant::now());
+                    s.agy
+                        .iter()
+                        .filter(|a| a.active)
+                        .map(|a| a.id.clone())
+                        .collect()
+                } else {
+                    HashSet::new()
                 }
             });
+            let exhausted = crate::bridge::exhausted_agents();
+            for agent_id in reconcile::stale_exhausted(&rows, &active_agy, &exhausted) {
+                crate::bridge::send(crate::core::Command::ClearAgentQuota(agent_id));
+            }
             let model: Vec<PlanLimit> = rows.into_iter().map(to_row).collect();
             STATE.with(|cell| {
                 if let Some(s) = cell.borrow_mut().as_mut() {

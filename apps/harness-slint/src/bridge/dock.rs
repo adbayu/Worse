@@ -23,7 +23,10 @@ use crate::core::{ChatCall, Command, QueuedMessage, SessionId};
 use crate::ui::{ChatUi, DockUi, OptionRow};
 
 mod failure;
+mod pane;
 mod pickers;
+
+pub use pane::{pane_agy, pane_chosen, pane_mode_name, pane_rows, PaneModes};
 
 /// UI-local dock state.
 #[derive(Default)]

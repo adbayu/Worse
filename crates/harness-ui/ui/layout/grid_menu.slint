@@ -1,0 +1,41 @@
+// Widget grid actions in the top bar's layout popup: add a closed widget back, or reset the grid.
+import { GridUi } from "grid_ui.slint";
+import { Theme } from "../theme/tokens.slint";
+import { Icons, MenuItem } from "../components/controls.slint";
+
+export component GridMenu inherits VerticalLayout {
+    callback done();
+    spacing: 2px;
+    padding-top: 8px;
+    Rectangle {
+        height: 1px;
+        background: Theme.border;
+    }
+    Text {
+        text: GridUi.hidden.length > 0 ? @tr("Add widget") : @tr("Every widget is on the grid");
+        font-size: Theme.ui-caption;
+        color: Theme.muted;
+        height: 24px;
+        vertical-alignment: center;
+    }
+    for w in GridUi.hidden: MenuItem {
+        text: w.title;
+        icon: Icons.plus;
+        has-icon: true;
+        show-check: false;
+        clicked => {
+            GridUi.add(w.id);
+            root.done();
+        }
+    }
+    MenuItem {
+        text: @tr("Reset layout");
+        icon: Icons.rotate-ccw;
+        has-icon: true;
+        show-check: false;
+        clicked => {
+            GridUi.reset();
+            root.done();
+        }
+    }
+}

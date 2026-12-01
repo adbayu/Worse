@@ -1,12 +1,29 @@
 import { LimitBar } from "./limit_bar.slint";
 import { AgentRow } from "../models.slint";
+import { PlanLimit, PlanSimple } from "../chat/chat_types.slint";
 import { ChatUi } from "../chat/globals.slint";
 import { Divider, Icon, Icons } from "./controls.slint";
 import { Theme } from "../theme/tokens.slint";
 
 export component UsageRing inherits Rectangle {
     in property <[AgentRow]> agents;
-    property <float> ratio: ChatUi.usage-known ? clamp(ChatUi.usage-ratio, 0, 1) : 0;
+    // 修复：额外聊天的用量弹窗显示的是主聊天的上下文和额度；现在由使用者传入（默认仍是主聊天的 ChatUi）。
+    // An extra chat widget passes its own session's context usage and its agent's plan rows, and handles Compact.
+    in property <bool> pane;
+    in property <bool> known: ChatUi.usage-known;
+    in property <float> used-ratio: ChatUi.usage-ratio;
+    in property <string> used-text: ChatUi.usage-text;
+    in property <[PlanLimit]> plan-active: ChatUi.plan-active;
+    in property <[PlanSimple]> plan-current: ChatUi.plan-current;
+    callback pane-compact();
+    function compact-now() {
+        if root.pane {
+            root.pane-compact();
+        } else {
+            ChatUi.usage-action("compactSession");
+        }
+    }
+    property <float> ratio: root.known ? clamp(root.used-ratio, 0, 1) : 0;
     property <angle> sweep: clamp(root.ratio, 0.001, 0.999) * 360deg;
     property <color> tone: root.ratio > 0.9 ? Theme.destructive : root.ratio > 0.7 ? Theme.warning-surface-foreground : Theme.primary;
     width: 28px;
@@ -14,7 +31,7 @@ export component UsageRing inherits Rectangle {
     border-radius: Theme.radius-md;
     background: ta.has-hover ? Theme.hover : transparent;
     accessible-role: button;
-    accessible-label: ChatUi.usage-known ? "Usage: context " + round(root.ratio * 100) + "% used" : "Usage";
+    accessible-label: root.known ? "Usage: context " + round(root.ratio * 100) + "% used" : "Usage";
     accessible-action-default => {
         pop.show();
     }
@@ -80,12 +97,12 @@ export component UsageRing inherits Rectangle {
                     font-size: Theme.ui-sm;
                     color: Theme.foreground-subtle;
                 }
-                if ChatUi.plan-current.length == 0: Text {
+                if root.plan-current.length == 0: Text {
                     text: "No plan usage for this agent";
                     font-size: Theme.ui-sm;
                     color: Theme.foreground-subtle;
                 }
-                for p in ChatUi.plan-active: VerticalLayout {
+                for p in root.plan-active: VerticalLayout {
                     spacing: 8px;
                     HorizontalLayout {
                         height: 20px;
@@ -135,7 +152,7 @@ export component UsageRing inherits Rectangle {
                         value: b.value;
                     }
                 }
-                for p in ChatUi.plan-current: VerticalLayout {
+                for p in root.plan-current: VerticalLayout {
                     if p.agent: HorizontalLayout {
                         height: 22px;
                         spacing: 8px;
@@ -171,16 +188,16 @@ export component UsageRing inherits Rectangle {
                         accessible-role: button;
                         accessible-label: "Compact now";
                         accessible-action-default => {
-                            if ChatUi.usage-known {
-                                ChatUi.usage-action("compactSession");
+                            if root.known {
+                                root.compact-now();
                                 pop.close();
                             }
                         }
                         compact-ta := TouchArea {
-                            enabled: ChatUi.usage-known;
+                            enabled: root.known;
                             mouse-cursor: pointer;
                             clicked => {
-                                ChatUi.usage-action("compactSession");
+                                root.compact-now();
                                 pop.close();
                             }
                         }
@@ -190,14 +207,14 @@ export component UsageRing inherits Rectangle {
                                 text: "Compact now";
                                 font-size: Theme.ui-sm;
                                 font-weight: Theme.weight-medium;
-                                color: !ChatUi.usage-known ? Theme.foreground-subtlest : compact-ta.has-hover ? Theme.link : Theme.foreground;
+                                color: !root.known ? Theme.foreground-subtlest : compact-ta.has-hover ? Theme.link : Theme.foreground;
                                 vertical-alignment: center;
                             }
                             Icon {
                                 y: (parent.height - self.height) / 2;
                                 source: Icons.chevron-right;
                                 size: Theme.icon-xs;
-                                tint: !ChatUi.usage-known ? Theme.foreground-subtlest : compact-ta.has-hover ? Theme.link : Theme.foreground;
+                                tint: !root.known ? Theme.foreground-subtlest : compact-ta.has-hover ? Theme.link : Theme.foreground;
                             }
                         }
                     }
@@ -213,11 +230,11 @@ export component UsageRing inherits Rectangle {
                             horizontal-stretch: 1;
                         }
                         Text {
-                            text: ChatUi.usage-known ? ChatUi.usage-text : "Not reported yet";
+                            text: root.known ? root.used-text : "Not reported yet";
                             font-size: Theme.ui-sm;
                             color: Theme.foreground-subtle;
                         }
-                        if ChatUi.usage-known: Text {
+                        if root.known: Text {
                             text: round(root.ratio * 100) + "%";
                             font-size: Theme.ui-sm;
                             color: Theme.foreground;

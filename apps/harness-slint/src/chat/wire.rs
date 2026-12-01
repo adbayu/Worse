@@ -31,6 +31,8 @@ pub fn install(
         mention_rows,
         mention_targets: Vec::new(),
         mention_start: 0,
+        mention_pane: None,
+        pane_draft: String::new(),
         chips,
         chip_data: Vec::new(),
         agent_commands: Vec::new(),
@@ -87,6 +89,7 @@ fn wire(window: &AppWindow) {
     ui.on_draft_edited(|draft| {
         with_state(|s| s.draft_edited(&draft));
     });
+    super::pane_mention::wire(&ui);
     ui.on_mention_pick(|i| {
         if let Some(effect) = with_state(|s| s.mention_pick(index(i))) {
             run(effect);

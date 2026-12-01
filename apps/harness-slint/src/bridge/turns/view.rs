@@ -40,7 +40,7 @@ impl UiState {
         self.regroup(index);
     }
 
-    pub(super) fn finish_thought(&mut self) {
+    pub(in crate::bridge) fn finish_thought(&mut self) {
         if let Some((_, index)) = self.turn.thought.take() {
             if let Some(mut row) = self.chat.row_data(index) {
                 row.status = 1;
@@ -59,13 +59,13 @@ impl UiState {
         }
     }
 
-    pub(super) fn toggle_run(&self, id: i32) {
+    pub(in crate::bridge) fn toggle_run(&self, id: i32) {
         if let Some(index) = self.row_index(id) {
             self.toggle_group(index);
         }
     }
 
-    pub(super) fn toggle_detail(&self, id: i32) {
+    pub(in crate::bridge) fn toggle_detail(&self, id: i32) {
         let Some(index) = self.row_index(id) else {
             return;
         };

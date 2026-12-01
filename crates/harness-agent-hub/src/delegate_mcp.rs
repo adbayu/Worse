@@ -17,7 +17,7 @@ use crate::mcp::MCP_PROTOCOL_VERSION;
 mod texts;
 mod tools;
 
-use texts::{answer, claim_text, message_text, routed_note, wait_text};
+use texts::{answer, claim_text, message_text, peer_text, routed_note, wait_text};
 use tools::{always_loaded, router_tools};
 pub(crate) use tools::{nested_tools, tool_list};
 
@@ -192,6 +192,7 @@ fn call(env: &DelegateEnv, out: &Out, params: &Value) -> Value {
         "notify_parent" => "notify",
         "claim_paths" => "claim",
         "release_paths" => "release",
+        "message_peer" => "peer",
         "route_trigger" => "route",
         "dismiss_trigger" => "dismiss",
         _ => return tool_text(&format!("unknown tool: {name}"), true),
@@ -262,10 +263,23 @@ fn call(env: &DelegateEnv, out: &Out, params: &Value) -> Value {
         "claim" => return claim_text(result),
         "release" => {
             return tool_text(
-                &format!(
-                    "Released {} claim(s).",
-                    result["released"].as_u64().unwrap_or(0)
-                ),
+                format!(
+                    "Released {} claim(s).\n{}",
+                    result["released"].as_u64().unwrap_or(0),
+                    peer_text(result)
+                )
+                .trim_end(),
+                false,
+            );
+        }
+        "peer" => {
+            let sent = result["delivered"].as_array().map_or(0, Vec::len);
+            return tool_text(
+                format!(
+                    "Message left for {sent} session(s); they see it in their next Harness tool result or turn.\n{}",
+                    peer_text(result)
+                )
+                .trim_end(),
                 false,
             );
         }

@@ -1,0 +1,318 @@
+// Dock of an extra chat widget (grid): a copy of the main chat's `chat/chat_dock.slint` order (paused banner,
+// permission card, queued messages, picker / agent menus, working line, composer) that reads the widget's `PeekView`
+// instead of the `ChatUi` / `DockUi` globals. Rust: `grid_layout/chats.rs`, `bridge/panes.rs`.
+// 修复：额外聊天的底部和主聊天不一样（没有队列列表、工作行、agent 菜单样式不同）；现在按主聊天 1:1 复制。
+import { GridUi, PeekView } from "grid_ui.slint";
+import { PanePickerMenu } from "pane_pickers.slint";
+import { PaneComposer } from "pane_composer.slint";
+import { QueueRow } from "../models.slint";
+import { AgentPicker } from "../chat/agent_picker.slint";
+import { PermissionCard } from "../chat/permission_card.slint";
+import { ArtClock, ThinkGlyph } from "../components/ascii.slint";
+import { Button, Icon, IconButton, Icons, MenuShell } from "../components/controls.slint";
+import { ChatUi } from "../chat/globals.slint";
+import { ResultList } from "../chat/palette.slint";
+import { Look } from "../theme/look.slint";
+import { Theme } from "../theme/tokens.slint";
+
+// Queued messages of the widget's session (copy of `chat/queue_list.slint`). Edit puts the text into the widget's
+// prompt box; Send then replaces the queued text.
+component PaneQueueList inherits Rectangle {
+    in property <string> session;
+    in property <[QueueRow]> items;
+    in property <string> editing-id;
+    callback edit(string, string);
+    property <length> row-h: 34px;
+    property <int> drag-index: -1;
+    property <length> drag-dy;
+    background: Theme.surface;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.border;
+    VerticalLayout {
+        padding: 4px;
+        spacing: 0px;
+        Text {
+            height: 26px;
+            x: 10px;
+            text: @tr("Queued messages ({0})", root.items.length).to-uppercase();
+            font-size: 10px;
+            font-weight: Theme.weight-semibold;
+            letter-spacing: 0.8px;
+            color: Theme.caps-label;
+            vertical-alignment: center;
+        }
+        for q[qi] in root.items: Rectangle {
+            height: root.row-h;
+            z: root.drag-index == qi ? 1 : 0;
+            Rectangle {
+                y: root.drag-index == qi ? root.drag-dy : 0;
+                height: parent.height;
+                border-radius: Theme.radius-md;
+                background: root.drag-index == qi ? Theme.raised : qta.has-hover ? Theme.hover : transparent;
+                opacity: root.editing-id == q.id ? 0.6 : 1;
+                qta := TouchArea { }
+                HorizontalLayout {
+                    padding: 2px;
+                    spacing: 6px;
+                    Rectangle {
+                        width: Theme.control;
+                        accessible-role: AccessibleRole.slider;
+                        accessible-label: @tr("Drag to reorder: {0}", q.text);
+                        accessible-value: qi + 1;
+                        accessible-value-minimum: 1;
+                        accessible-value-maximum: root.items.length;
+                        accessible-value-step: 1;
+                        accessible-action-increment => {
+                            GridUi.pane-queue-move(root.session, q.id, 1);
+                        }
+                        accessible-action-decrement => {
+                            GridUi.pane-queue-move(root.session, q.id, -1);
+                        }
+                        Icon {
+                            source: Icons.grip-vertical;
+                            size: Theme.icon-sm;
+                            tint: Theme.icon-subtlest;
+                        }
+                        TouchArea {
+                            mouse-cursor: grab;
+                            pointer-event(e) => {
+                                if e.kind == PointerEventKind.down {
+                                    root.drag-index = qi;
+                                    root.drag-dy = 0;
+                                }
+                                if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                                    if root.drag-index == qi {
+                                        if e.kind == PointerEventKind.up && round(root.drag-dy / root.row-h) != 0 {
+                                            GridUi.pane-queue-move(root.session, q.id, round(root.drag-dy / root.row-h));
+                                        }
+                                        root.drag-index = -1;
+                                        root.drag-dy = 0;
+                                    }
+                                }
+                            }
+                            moved => {
+                                if self.pressed && root.drag-index == qi {
+                                    root.drag-dy = clamp(self.mouse-y - self.pressed-y + root.drag-dy, -qi * root.row-h, (root.items.length - 1 - qi) * root.row-h);
+                                }
+                            }
+                        }
+                    }
+                    Text {
+                        text: q.text;
+                        font-size: Theme.ui-caption;
+                        color: Theme.foreground;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        variant: "secondary";
+                        size: "sm";
+                        y: (parent.height - self.height) / 2;
+                        text: @tr("Steer");
+                        label: @tr("Steer queued message: {0}", q.text);
+                        enabled: root.editing-id != q.id;
+                        clicked => {
+                            GridUi.pane-queue(root.session, "steer", q.id);
+                        }
+                    }
+                    IconButton {
+                        icon: Icons.pencil;
+                        icon-size: Theme.icon-sm;
+                        size: Theme.control;
+                        label: @tr("Edit queued message: {0}", q.text);
+                        enabled: root.editing-id == "";
+                        clicked => {
+                            root.edit(q.id, q.text);
+                        }
+                    }
+                    IconButton {
+                        icon: Icons.trash-2;
+                        icon-size: Theme.icon-sm;
+                        size: Theme.control;
+                        label: @tr("Cancel queued message: {0}", q.text);
+                        clicked => {
+                            GridUi.pane-queue(root.session, "remove", q.id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// "Thinking… 12s" while the widget's session runs (copy of `chat/working_line.slint`): seconds since the turn
+// really started (`turn_clock.rs`), counting locally only when that is unknown.
+component PaneWorkingLine inherits Rectangle {
+    in property <string> session;
+    property <int> secs;
+    property <[string]> playful: [@tr("Thinking…"), @tr("Sniffing around…"), @tr("Digging in…"), @tr("Hopping through the code…"), @tr("Nibbling on it…"), @tr("Following the trail…"), @tr("Ears up…"), @tr("Burrowing deeper…")];
+    property <string> label: Look.words == "playful" ? root.playful[mod(floor(root.secs / 4) + Look.turn, root.playful.length)] : @tr("Thinking…");
+    property <float> glow: 0.55 + 0.45 * sin(ArtClock.busy-tick * 13.5deg);
+    height: 26px;
+    accessible-role: text;
+    accessible-label: root.label + " " + root.secs + " seconds";
+    init => {
+        let at = GridUi.pane-turn-secs(root.session);
+        if at >= 0 {
+            root.secs = at;
+        }
+    }
+    Timer {
+        interval: 1s;
+        running: true;
+        triggered => {
+            let at = GridUi.pane-turn-secs(root.session);
+            root.secs = at >= 0 ? at : root.secs + 1;
+        }
+    }
+    HorizontalLayout {
+        padding-left: 6px;
+        spacing: 10px;
+        ThinkGlyph {
+            y: (parent.height - self.height) / 2;
+            index: Look.think-now;
+        }
+        Text {
+            text: root.label;
+            font-size: Theme.ui-caption;
+            color: Theme.foreground-subtle;
+            opacity: root.glow;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.secs < 60 ? root.secs + "s" : floor(root.secs / 60) + "m " + mod(root.secs, 60) + "s";
+            font-size: Theme.ui-sm;
+            color: Theme.muted;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+export component PaneChatDock inherits VerticalLayout {
+    in property <PeekView> view;
+    callback sent();
+    property <bool> agent-open;
+    property <string> picker-open;
+    property <length> anchor;
+    property <string> picker-layout: "full";
+    // The prompt box's draft and the queued message being edited in it.
+    property <string> draft;
+    property <string> editing-id;
+    spacing: 8px;
+    if root.view.paused: Rectangle {
+        vertical-stretch: 0;
+        background: Theme.warning-surface;
+        border-radius: Theme.radius-lg;
+        accessible-role: AccessibleRole.text;
+        accessible-label: pt.text;
+        HorizontalLayout {
+            padding: 8px;
+            padding-left: 12px;
+            spacing: 8px;
+            Icon {
+                source: Icons.triangle-alert;
+                size: Theme.icon-sm;
+                tint: Theme.warning-surface-foreground;
+            }
+            pt := Text {
+                text: @tr("All agents reached their limits. New messages are queued until one is available.");
+                wrap: word-wrap;
+                font-size: Theme.ui-sm;
+                color: Theme.warning-surface-foreground;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                accessible-role: none;
+            }
+        }
+    }
+    if root.view.perm-visible: PermissionCard {
+        title: root.view.perm-title;
+        detail: root.view.perm-detail;
+        options: root.view.perm-options;
+        choose(id) => {
+            GridUi.pane-permission(root.view.session, root.view.perm-request, id);
+        }
+        answer(allow) => {
+            GridUi.pane-permission(root.view.session, root.view.perm-request, allow ? "allow" : "");
+        }
+        feedback => {
+            GridUi.pane-permission(root.view.session, root.view.perm-request, "");
+        }
+    }
+    if root.view.dock.queue.length > 0: PaneQueueList {
+        session: root.view.session;
+        items: root.view.dock.queue;
+        editing-id: root.editing-id;
+        edit(id, text) => {
+            // Like the main dock: only into an empty prompt box, so nothing typed is lost.
+            if root.draft == "" {
+                root.editing-id = id;
+                root.draft = text;
+            }
+        }
+    }
+    // Menus open above the composer without pushing it (0-height host, like the main dock).
+    if root.picker-open != "": Rectangle {
+        height: 0px;
+        PanePickerMenu {
+            x: 0;
+            y: -self.preferred-height - 4px;
+            width: parent.width;
+            height: self.preferred-height;
+            dock: root.view.dock;
+            session: root.view.session;
+            layout: root.picker-layout;
+            anchor: root.anchor;
+            open <=> root.picker-open;
+        }
+    }
+    if root.agent-open: AgentPicker {
+        agents: GridUi.agents;
+        sticky: root.view.sticky;
+        paused: root.view.paused;
+        choose(id) => {
+            GridUi.pane-agent(root.view.session, id);
+            root.agent-open = false;
+        }
+    }
+    // "/" and "@" popup of this widget's prompt box (rows from `chat/pane_mention.rs`).
+    if ChatUi.mention-open && ChatUi.mention-pane == root.view.session && !root.view.perm-visible: MenuShell {
+        vertical-stretch: 0;
+        if ChatUi.mention-rows.length == 0: Text {
+            height: 36px;
+            text: ChatUi.mention-trigger == "/" ? @tr("No commands") : @tr("No matches");
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            color: Theme.foreground-subtle;
+        }
+        if ChatUi.mention-rows.length > 0: ResultList {
+            height: min(ChatUi.mention-rows.length * 36px, 288px);
+            rows: ChatUi.mention-rows;
+            current: ChatUi.mention-index;
+            list-label: ChatUi.mention-trigger == "/" ? @tr("Commands") : @tr("Mentions");
+            run(i) => {
+                root.draft = ChatUi.pane-mention-pick(root.view.session, i);
+            }
+        }
+    }
+    if root.view.running: PaneWorkingLine {
+        session: root.view.session;
+    }
+    if !root.view.perm-visible: PaneComposer {
+        view: root.view;
+        agent-open <=> root.agent-open;
+        picker-open <=> root.picker-open;
+        anchor <=> root.anchor;
+        picker-layout <=> root.picker-layout;
+        draft <=> root.draft;
+        editing-id <=> root.editing-id;
+        sent => {
+            root.sent();
+        }
+    }
+}

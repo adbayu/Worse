@@ -56,6 +56,8 @@ pub(crate) struct Coordination {
     notes: Mutex<HashMap<SessionId, Vec<Note>>>,
     turns: Mutex<HashMap<TurnId, TurnMark>>,
     claims: Mutex<Vec<Claim>>,
+    /// Running top-level sessions per workspace and their `message_peer` inboxes.
+    pub(crate) peers: crate::peers::Peers,
     /// Woken (all waiters) whenever a note or a pending finished turn appears.
     pub(crate) changed: Notify,
 }

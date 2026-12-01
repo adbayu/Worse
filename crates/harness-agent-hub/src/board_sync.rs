@@ -17,6 +17,7 @@ use crate::gh::gh;
 use crate::hub::Hub;
 use crate::util::{new_id, now_ms};
 
+mod git_remote;
 mod github;
 mod planner;
 mod project_setup;
@@ -144,10 +145,12 @@ pub(crate) fn meta(
         };
         return Ok((Some(sync), None));
     }
+    // 修复：没有 Inbox 源时看板无法关联 GitHub（按钮不显示）；改为回退到工作区 git 的 origin 远程仓库。
     let repo = crate::inbox::sources(c)?
         .into_iter()
         .find(|s| s.workspace_key == key)
-        .map(|s| s.repo);
+        .map(|s| s.repo)
+        .or_else(|| git_remote::repo_of(key));
     Ok((None, repo))
 }
 

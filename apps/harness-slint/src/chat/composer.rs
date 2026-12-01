@@ -92,6 +92,10 @@ impl ChatState {
         if draft == self.last_draft {
             return;
         }
+        // The main prompt box takes the "/" / "@" popup back from an extra chat widget.
+        if self.mention_pane.take().is_some() {
+            self.ui().set_mention_pane(SharedString::new());
+        }
         let previous = std::mem::replace(&mut self.last_draft, draft.to_string());
         // 浏览历史时由 history() 写入的草稿不算编辑；用户真正改动后退出历史浏览。
         if let Some(pos) = self.history_pos {

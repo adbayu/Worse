@@ -7,9 +7,11 @@ use super::{
 pub(super) fn render(window: &AppWindow, target: Option<&Target>) {
     set_trail(window);
     let live = window.global::<LiveUi>();
-    if !live.get_active() {
+    // 编辑器打开时视图冻结，避免用户正在改的内容被 agent 的读写覆盖。
+    if !live.get_active() || super::edit::active() {
         return;
     }
+    live.set_can_edit(target.is_some_and(|t| super::edit::editable(&t.path)));
     let Some(target) = target else {
         live.set_path(SharedString::new());
         live.set_name(SharedString::new());
@@ -68,6 +70,27 @@ fn build(path: &Path, focus: &Focus) -> View {
         // Edit not on disk (yet): show the incoming lines on their own, marked "about to change".
         (None, Focus::Edit { new, .. }) => snippet(new, &lang, "file not on disk yet"),
         (None, _) => note_only("file not found"),
+        // Opened from the Files panel: the file from the top, not a window around one line.
+        (Some(text), Focus::Open { line: 0 }) => {
+            let file: Vec<&str> = text.lines().collect();
+            let end = file.len().min(WHOLE_LINES);
+            let note = if file.len() > end {
+                format!("first {end} of {} lines", file.len())
+            } else {
+                String::new()
+            };
+            View {
+                action: "open",
+                note,
+                lines: file
+                    .iter()
+                    .take(end)
+                    .enumerate()
+                    .map(|(i, l)| line_row(i + 1, l, &lang, 0))
+                    .collect(),
+                focus: 0,
+            }
+        }
         (Some(text), focus) => {
             let file: Vec<&str> = text.lines().collect();
             let (action, from, to, note) = match focus {
@@ -103,6 +126,9 @@ fn build(path: &Path, focus: &Focus) -> View {
         }
     }
 }
+
+/// Lines shown for a file opened from the Files panel (each line is a highlighted row).
+const WHOLE_LINES: usize = 3000;
 
 /// Width of a line in character cells (wide East Asian characters take two).
 fn cells(text: &str) -> usize {

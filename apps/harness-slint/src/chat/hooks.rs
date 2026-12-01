@@ -155,8 +155,10 @@ pub(super) fn workspace_path(workspace: &Path, relative: &str) -> PathBuf {
 
 fn open_with_os(path: &Path) -> std::io::Result<()> {
     let mut command = if cfg!(windows) {
+        // 修复：agent 写的路径常是 `C:/Users/x/a.pdf`，explorer.exe 不认正斜杠，会打开默认的“文档”文件夹
+        // 而不是这个文件。交给 explorer 前统一成反斜杠。
         let mut c = std::process::Command::new("explorer.exe");
-        c.arg(path);
+        c.arg(windows_path(path));
         c
     } else if cfg!(target_os = "macos") {
         let mut c = std::process::Command::new("open");
@@ -169,6 +171,11 @@ fn open_with_os(path: &Path) -> std::io::Result<()> {
     };
     // explorer.exe 成功打开时也可能返回非零退出码，这里只关心能否启动。
     command.spawn().map(|_| ())
+}
+
+/// `path` with backslash separators, the only form `explorer.exe` opens.
+fn windows_path(path: &Path) -> std::ffi::OsString {
+    path.to_string_lossy().replace('/', "\\").into()
 }
 
 /// A rewound turn's text and context back into the composer (`ChatCall::Rewind` result).
@@ -223,6 +230,26 @@ pub fn paste_image() -> bool {
         return false;
     };
     save_attachment(dir, png, "pasted");
+    true
+}
+
+/// Ctrl+V in an extra chat (grid): a clipboard image is saved like `paste_image`, then handed to `done` (UI
+/// thread) instead of the main composer. Returns false when the clipboard holds no image.
+pub fn paste_image_to(done: impl FnOnce(PathBuf) + Send + 'static) -> bool {
+    let Some(png) = clipboard_png() else {
+        return false;
+    };
+    let Some(dir) = with_state(|s| s.attachments.clone()) else {
+        return false;
+    };
+    let path = dir.join(format!("pasted-{}.png", uuid::Uuid::new_v4().simple()));
+    std::thread::spawn(move || {
+        let result = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, &png));
+        let _ = slint::invoke_from_event_loop(move || match result {
+            Ok(()) => done(path),
+            Err(error) => toast_text(&error.to_string()),
+        });
+    });
     true
 }
 

@@ -34,4 +34,44 @@ export global Look {
     in-out property <length> win-h;
     callback pick-wallpaper();
     callback clear-wallpaper();
+
+    // ---- layout (Settings › Appearance › Layout) ----
+    // Sidebar card: "glass" (frosted, translucent) | "solid" (opaque) | "clear" (no card, flat on the backdrop).
+    in-out property <string> sidebar-style: "glass";
+    // Optional colour wash over the sidebar card; `sidebar-tinted` is false for the theme default.
+    in-out property <color> sidebar-tint: transparent;
+    in-out property <bool> sidebar-tinted: false;
+    // Prompt box and side pane: "glass" | "solid".
+    in-out property <string> composer-style: "solid";
+    in-out property <string> pane-style: "glass";
+    // Second line of a sidebar session row: "full" (agent · time) | "time" | "none" (title only, shorter rows).
+    in-out property <string> session-meta: "full";
+    in-out property <bool> agent-dot: true;
+    in-out property <bool> account-card: true;
+    // Top of the sidebar: "button" (large New session button + search box) | "list" (plain rows, like a menu)
+    // | "icons" (small icons in the title row only).
+    in-out property <string> sidebar-actions: "button";
+    // Title row of the sidebar: "full" (mascot + name) | "logo" (mascot only) | "none".
+    in-out property <string> brand: "full";
+    in-out property <bool> nav-arrows: true;
+    // The "Sessions" header with its New group button.
+    in-out property <bool> section-labels: true;
+    // Window arrangement (snap layouts, `ui/layout/snap_grid.slint`):
+    // "classic"  sessions | chat | panel        "mirror" chat | panel | sessions
+    // "ide"      sessions | live | chat         "studio" sessions | chat | live
+    // "code"     live | chat                    "focus"  chat (sessions in a drawer)
+    // "grid"     the user's own widget grid (`ui/layout/grid_ui.slint`)
+    in-out property <string> arrangement: "classic";
+    out property <bool> sidebar-right: self.arrangement == "mirror";
+    // Widget grid: ide, studio and code start from a template; moving a widget makes it the user's "grid".
+    out property <bool> grid: self.arrangement == "ide" || self.arrangement == "studio" || self.arrangement == "code" || self.arrangement == "grid";
+    // No sidebar column: the session list opens as a drawer from the top bar (or is a grid widget).
+    out property <bool> no-sidebar: self.grid || self.arrangement == "focus";
+    // Sidebar rows: "comfortable" | "compact".
+    in-out property <string> density: "comfortable";
+    out property <bool> compact: self.density == "compact";
+    // Card corners: "square" | "soft" | "round".
+    in-out property <string> corners: "soft";
+    out property <length> card-radius: self.corners == "square" ? 6px : self.corners == "round" ? 28px : 20px;
+    out property <length> box-radius: self.corners == "square" ? 6px : self.corners == "round" ? 22px : 12px;
 }

@@ -139,7 +139,11 @@ fn dispatch(state: &Arc<Mutex<ConnState>>, weak: &std::sync::Weak<AcpConnection>
                         data: error.get("data").cloned(),
                     })
                 } else {
-                    Ok(message.get("result").cloned().unwrap_or(Value::Null))
+                    let result = message.get("result").cloned().unwrap_or(Value::Null);
+                    if crate::debug_log::enabled() {
+                        crate::debug_log::response(weak.upgrade().and_then(|c| c.pid), &result);
+                    }
+                    Ok(result)
                 };
                 let _ = sender.send(result);
             }
@@ -156,6 +160,10 @@ fn dispatch(state: &Arc<Mutex<ConnState>>, weak: &std::sync::Weak<AcpConnection>
             match (id, sink, native) {
                 (None, Some(sink), Some(native)) if method == "session/update" => {
                     let update = params.get("update").cloned().unwrap_or(Value::Null);
+                    if crate::debug_log::enabled() {
+                        let pid = weak.upgrade().and_then(|c| c.pid);
+                        crate::debug_log::update(pid, &native, &update);
+                    }
                     sink(Inbound::Update { native, update });
                 }
                 (None, _, _) => {} // unrouted notification (e.g. replay during session/load): dropped

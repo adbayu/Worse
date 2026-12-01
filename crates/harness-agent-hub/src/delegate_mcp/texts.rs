@@ -135,5 +135,38 @@ pub(super) fn claim_text(result: &Value) -> Value {
             c["sessionId"].as_str().unwrap_or("")
         );
     }
+    out.push_str(&peer_text(result));
     tool_text(&out, !conflicts.is_empty())
+}
+
+/// Running peer sessions and unread peer messages of a top-level caller; empty when there are none.
+pub(super) fn peer_text(result: &Value) -> String {
+    let list = |key: &str| result[key].as_array().cloned().unwrap_or_default();
+    let mut out = String::new();
+    let peers = list("peers");
+    if !peers.is_empty() {
+        out.push_str(
+            "Other sessions running in this project folder (reach them with message_peer):\n",
+        );
+    }
+    for p in &peers {
+        let _ = writeln!(
+            out,
+            "- {} — {} ({})",
+            p["sessionId"].as_str().unwrap_or(""),
+            p["title"].as_str().unwrap_or(""),
+            p["agent"].as_str().unwrap_or("")
+        );
+    }
+    for m in &list("peerMessages") {
+        let _ = writeln!(
+            out,
+            "Message from session {} ({}, {}): {}",
+            m["sessionId"].as_str().unwrap_or(""),
+            m["title"].as_str().unwrap_or(""),
+            m["agent"].as_str().unwrap_or(""),
+            m["text"].as_str().unwrap_or("")
+        );
+    }
+    out
 }

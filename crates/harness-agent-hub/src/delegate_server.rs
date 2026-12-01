@@ -19,6 +19,7 @@ use crate::util::now_ms;
 
 mod calls;
 mod delegation;
+mod peers;
 mod push;
 mod results;
 
@@ -146,13 +147,21 @@ async fn handle(
             Err("a subagent cannot delegate or manage subagents; use notify_parent".into())
         }
         Some("notify") if !is_child => Err("notify_parent is only for subagents".into()),
+        Some("peer") if is_child => {
+            Err("message_peer is only for top-level sessions; use notify_parent".into())
+        }
+        Some("peer") => peers::message(hub, &parent_row, args).await,
         Some("agents") => Ok(agents(hub, &parent_row).await),
         Some("delegate") => delegate(hub, &parent_row, args, closed).await,
         Some("message") => message(hub, &parent_row, args).await,
         Some("wait") => wait(hub, &parent_row, args, closed).await,
         Some("notify") => notify(hub, &parent_row, args).await,
-        Some("claim") => claim(hub, &parent_row, args),
-        Some("release") => release(hub, &parent_row, args),
+        Some("claim") => {
+            claim(hub, &parent_row, args).map(|v| peers::annotate(hub, &parent_row, v))
+        }
+        Some("release") => {
+            release(hub, &parent_row, args).map(|v| peers::annotate(hub, &parent_row, v))
+        }
         other => Err(format!("unknown op {other:?}")),
     }
 }

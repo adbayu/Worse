@@ -2,7 +2,7 @@
 //! (spec `docs/specs/harness/phase-8-ui.md` §8).
 //!
 //! The hub owns sessions, turns, the sticky agent, quota/failover, the queue and permissions. This adapter
-//! only translates: commands become API calls, hub events become UI items for the one opened session.
+//! only translates: commands become API calls, hub events become UI items for every session with a live view (the main chat session plus extra panes, `views.rs`).
 //! Theme and language live in the harness-settings store (`<data dir>/settings.json`, single writer, phase-9-parity.md
 //! §9.1.2); the fallback order is read from and written to the hub.
 
@@ -54,9 +54,11 @@ struct PendingPermission {
     request_id: api::PermissionRequestId,
     options: Vec<PermissionOption>,
     tool_call_id: String,
+    /// Session the request belongs to (its view shows the tool card).
+    session: String,
 }
 
-/// Item bookkeeping of the opened session.
+/// Item bookkeeping of one live session (main or pane).
 struct View {
     id: api::SessionId,
     next_item: ItemId,
@@ -181,14 +183,23 @@ struct Adapter {
     settings: Settings,
     agents: Vec<api::AgentInfo>,
     sticky: HashMap<api::SessionId, AgentId>,
-    view: Option<View>,
+    views: views::Views,
     permissions: HashMap<u64, PendingPermission>,
     next_request: u64,
     fleet: super::fleet::Fleet,
     /// Steers go through one worker so they reach the hub in order; each carries the Stop epoch it was sent in.
-    steer_tx: mpsc::UnboundedSender<(u64, api::SendMessage)>,
-    /// Bumped by every Stop: the worker drops steers queued before it so none lands on a later turn.
-    steer_epoch: Arc<std::sync::atomic::AtomicU64>,
+    steer_tx: mpsc::UnboundedSender<(String, u64, api::SendMessage)>,
+    /// Per session, bumped by every Stop: the worker drops that session's steers queued before it.
+    steer_epoch: SteerEpochs,
+}
+
+/// Stop epoch per session id (修复：原为全局计数，一个会话的 Stop 会丢掉其他会话排队中的 steer)。
+type SteerEpochs = Arc<std::sync::Mutex<HashMap<String, u64>>>;
+
+fn steer_epoch_of(epochs: &SteerEpochs, session: &str) -> u64 {
+    epochs
+        .lock()
+        .map_or(0, |m| m.get(session).copied().unwrap_or(0))
 }
 
 /// Find hits per call (the hub caps at 500).
@@ -275,6 +286,7 @@ mod session_flow;
 mod snapshot;
 #[cfg(test)]
 mod tests;
+mod views;
 
 use convert::{
     emit, outcome_status, permission_detail, prompt_title, reset_label, summary, tool_detail,

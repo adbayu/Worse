@@ -7,14 +7,14 @@ use super::{
 /// Harness-side modes that stick to a session (or to the draft of a new chat).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools)]
-struct Modes {
-    research: bool,
-    prd: bool,
-    code: bool,
+pub(super) struct Modes {
+    pub(super) research: bool,
+    pub(super) prd: bool,
+    pub(super) code: bool,
 }
 
 /// Mode picker text: the agent's mode plus the sticky Harness modes that are on.
-fn mode_name(label: &str, modes: Modes) -> String {
+pub(super) fn mode_name(label: &str, modes: Modes) -> String {
     let mut name = label.to_owned();
     let suffixes = [
         (modes.research, "Deep research", " · Research"),

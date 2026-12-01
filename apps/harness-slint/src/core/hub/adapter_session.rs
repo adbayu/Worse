@@ -8,8 +8,8 @@ use super::{
 
 impl Adapter {
     #[allow(clippy::too_many_lines)]
-    pub(super) fn on_session_event(&mut self, kind: EventKind) {
-        let Some(view) = self.view.as_mut() else {
+    pub(super) fn on_session_event(&mut self, session: &str, kind: EventKind) {
+        let Some(view) = self.views.get_mut(session) else {
             return;
         };
         let session = view.id.0.clone();
@@ -77,7 +77,9 @@ impl Adapter {
                     },
                 );
             }
-            EventKind::PermissionRequested { request } => self.permission_requested(request),
+            EventKind::PermissionRequested { request } => {
+                self.permission_requested(&session, request);
+            }
             EventKind::PermissionResolved {
                 request_id,
                 decision,
@@ -159,10 +161,6 @@ impl Adapter {
         request_id: &api::PermissionRequestId,
         decision: &PermissionDecision,
     ) {
-        let Some(view) = self.view.as_mut() else {
-            return;
-        };
-        let session = view.id.0.clone();
         let Some((&number, pending)) = self
             .permissions
             .iter()
@@ -171,7 +169,11 @@ impl Adapter {
             return;
         };
         let tool = pending.tool_call_id.clone();
+        let session = pending.session.clone();
         self.permissions.remove(&number);
+        let Some(view) = self.views.get_mut(&session) else {
+            return;
+        };
         emit(
             &self.ev,
             Event::PermissionCleared {

@@ -1,0 +1,85 @@
+// Widget grid: invisible resize strips on every edge and corner of a widget, like a window's border. Each strip
+// sits mostly in the gap between widgets (a few px inside), shows a resize cursor and a faint line on hover, and
+// drags the edges it owns; the landing ghost in GridOverlay shows the snapped size. Rust: `grid_layout/mod.rs`.
+// 修复：原来只能拖右下角（后来是悬浮条里的按钮）来缩放，离得太远；改成四条边和四个角都能直接拖。
+import { GridUi, GridCell } from "grid_ui.slint";
+import { Theme } from "../theme/tokens.slint";
+
+component Strip inherits Rectangle {
+    in property <GridCell> item;
+    // -1 = left/top edge, 1 = right/bottom edge, 0 = this axis is not dragged.
+    in property <int> sx;
+    in property <int> sy;
+    property <bool> active: GridUi.size-id == root.item.id;
+    property <bool> corner: root.sx != 0 && root.sy != 0;
+    // Scratch value for a left/top drag (the origin and the size change by the same amount).
+    property <length> step;
+    property <length> left: GridUi.x(root.item);
+    property <length> top: GridUi.y(root.item);
+    property <length> wide: GridUi.w(root.item);
+    property <length> tall: GridUi.h(root.item);
+    // 4px outside the card (half the gap between widgets) and 3px inside, so content scrollbars stay usable.
+    x: root.sx == -1 ? root.left - 4px : root.sx == 1 ? root.left + root.wide + 4px - self.width : root.left + 8px;
+    y: root.sy == -1 ? root.top - 4px : root.sy == 1 ? root.top + root.tall + 4px - self.height : root.top + 8px;
+    width: root.sx == 0 ? max(0px, root.wide - 16px) : root.corner ? 12px : 7px;
+    height: root.sy == 0 ? max(0px, root.tall - 16px) : root.corner ? 12px : 7px;
+    accessible-role: none;
+    // Faint line on the card's edge while hovered or dragged (edges only).
+    if !root.corner && (ta.has-hover || root.active): Rectangle {
+        x: root.sx == -1 ? 3px : root.sx == 1 ? parent.width - 5px : 0px;
+        y: root.sy == -1 ? 3px : root.sy == 1 ? parent.height - 5px : 0px;
+        width: root.sx == 0 ? parent.width : 2px;
+        height: root.sy == 0 ? parent.height : 2px;
+        border-radius: 1px;
+        background: Theme.accent-fg.with-alpha(0.7);
+    }
+    ta := TouchArea {
+        mouse-cursor: root.corner ? (root.sx == root.sy ? MouseCursor.nwse-resize : MouseCursor.nesw-resize) : root.sx != 0 ? MouseCursor.ew-resize : MouseCursor.ns-resize;
+        pointer-event(e) => {
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                GridUi.size-dx = 0px;
+                GridUi.size-dy = 0px;
+                GridUi.size-dw = 0px;
+                GridUi.size-dh = 0px;
+                GridUi.size-id = root.item.id;
+            }
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.up && root.active {
+                if abs(GridUi.size-dw) < 2px && abs(GridUi.size-dh) < 2px {
+                    GridUi.size-id = "";
+                } else {
+                    GridUi.resized(root.item.id, GridUi.size-col(root.item), GridUi.size-row(root.item), GridUi.drop-w(root.item), GridUi.drop-h(root.item));
+                }
+            }
+        }
+        // The strip moves with its edge, so each move adds the pointer's offset inside it. Sizes stop at one
+        // cell (48px tall) and the origin at the grid's top-left.
+        moved => {
+            if self.pressed && root.active && root.sx == 1 {
+                GridUi.size-dw = max(GridUi.size-dw + self.mouse-x - self.pressed-x, GridUi.cw() - root.item.w * GridUi.cw());
+            }
+            if self.pressed && root.active && root.sx == -1 {
+                root.step = clamp(self.mouse-x - self.pressed-x, -root.left, root.wide - (GridUi.cw() - GridUi.gap));
+                GridUi.size-dx += root.step;
+                GridUi.size-dw -= root.step;
+            }
+            if self.pressed && root.active && root.sy == 1 {
+                GridUi.size-dh = max(GridUi.size-dh + self.mouse-y - self.pressed-y, 48px - (root.item.h * GridUi.ch() - GridUi.gap));
+            }
+            if self.pressed && root.active && root.sy == -1 {
+                root.step = clamp(self.mouse-y - self.pressed-y, -root.top, root.tall - 48px);
+                GridUi.size-dy += root.step;
+                GridUi.size-dh -= root.step;
+            }
+        }
+    }
+}
+
+// The eight strips of one widget.
+export component Edges inherits Rectangle {
+    in property <GridCell> item;
+    for d in [{ sx: -1, sy: 0 }, { sx: 1, sy: 0 }, { sx: 0, sy: -1 }, { sx: 0, sy: 1 }, { sx: -1, sy: -1 }, { sx: 1, sy: -1 }, { sx: -1, sy: 1 }, { sx: 1, sy: 1 }]: Strip {
+        item: root.item;
+        sx: d.sx;
+        sy: d.sy;
+    }
+}

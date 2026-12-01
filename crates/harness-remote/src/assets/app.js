@@ -117,6 +117,7 @@ const state = {
   reveal: 0,
   tail: 60,
   research: loadResearch(),
+  machine: false,
 };
 
 /* ---------- formatting ---------- */
@@ -1343,6 +1344,26 @@ function fillPicker(select, data) {
   return true;
 }
 
+// 修复：手机端模式菜单只列 agent 自带的模式，缺少桌面端的 Machine（完全权限，无需确认）。
+const MACHINE_ID = 'harness:machine';
+const DEFAULT_MODE_ID = 'harness:default';
+
+/** Adds Machine to the mode list (and a Default entry when the agent has no modes of its own). */
+function addMachineMode(select, on) {
+  if (!select.options.length) {
+    const plain = el('option', null, 'Default');
+    plain.value = DEFAULT_MODE_ID;
+    plain.title = 'The agent asks before changes and commands';
+    select.appendChild(plain);
+  }
+  const opt = el('option', null, 'Machine');
+  opt.value = MACHINE_ID;
+  opt.title = 'Full access: no prompts, controls this computer';
+  select.appendChild(opt);
+  if (on) select.value = MACHINE_ID;
+  else if (select.value === MACHINE_ID || select.selectedIndex < 0) select.selectedIndex = 0;
+}
+
 function selectedName(select) {
   const opt = select.options[select.selectedIndex];
   return opt ? opt.textContent : '';
@@ -1459,11 +1480,12 @@ async function loadPickers() {
   const id = state.sessionId;
   if (!id) return;
   const token = ++pickerToken;
-  const [modes, modelsRaw, config] = await Promise.all([
+  const [modes, modelsRaw, config, machine] = await Promise.all([
     rpcSoft('list_modes', { sessionId: id }, null),
     rpcSoft('list_models', { sessionId: id }, null),
     rpcSoft('list_config_options', { sessionId: id }, null),
-  ]).catch(() => [null, null, null]);
+    rpcSoft('get_machine', { sessionId: id }, false),
+  ]).catch(() => [null, null, null, false]);
   if (token !== pickerToken || state.sessionId !== id) return;
   const models = normalizeModels(modelsRaw);
   const hasModels = Boolean(models && models.available.length);
@@ -1472,7 +1494,9 @@ async function loadPickers() {
   configIds.model = modelOption ? modelOption.id : null;
   configIds.effort = effortOption ? effortOption.id : null;
   const resolvedModels = hasModels ? models : optionList(modelOption);
+  state.machine = machine === true;
   fillPicker($('#mode-sel'), modes);
+  addMachineMode($('#mode-sel'), state.machine);
   fillPicker($('#model-sel'), resolvedModels);
   fillPicker($('#effort-sel'), optionList(effortOption));
   if (state.summary && state.summary.activeAgent && resolvedModels && resolvedModels.available.length) {
@@ -1489,8 +1513,17 @@ async function changeOption(kind, value) {
   sel.disabled = true;
   try {
     const configId = configIds[kind];
-    if (kind === 'mode') await rpc('set_mode', { sessionId: state.sessionId, modeId: value });
-    else if (configId) await rpc('set_config_option', { sessionId: state.sessionId, configId, value });
+    if (kind === 'mode' && value === MACHINE_ID) {
+      await rpc('set_machine', { sessionId: state.sessionId, on: true });
+      state.machine = true;
+    } else if (kind === 'mode') {
+      // Picking any other mode leaves Machine, as on the desktop.
+      if (state.machine) {
+        await rpc('set_machine', { sessionId: state.sessionId, on: false });
+        state.machine = false;
+      }
+      if (value !== DEFAULT_MODE_ID) await rpc('set_mode', { sessionId: state.sessionId, modeId: value });
+    } else if (configId) await rpc('set_config_option', { sessionId: state.sessionId, configId, value });
     else await rpc('set_model', { sessionId: state.sessionId, modelId: value });
   } catch (err) {
     if (!(err instanceof Unauthorized)) toast('Could not change ' + kind + ': ' + err.message);

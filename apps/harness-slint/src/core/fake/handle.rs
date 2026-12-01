@@ -35,7 +35,10 @@ impl FakeCore {
                 self.sync_summary(&id);
                 self.emit_opened(&id);
             }
-            Command::OpenSession { session } | Command::OpenSessionAll { session } => {
+            // fake 不区分主会话和窗格：OpenPane 也按打开回复，ClosePane 无操作。
+            Command::OpenSession { session }
+            | Command::OpenSessionAll { session }
+            | Command::OpenPane { session } => {
                 if self.ensure_open(&session).await {
                     self.emit_opened(&session);
                     self.emit_session_options(&session, false);
@@ -187,9 +190,11 @@ impl FakeCore {
             Command::Settings(call) => self.settings_call(call).await,
             // fake core 不会启动失败，也不产生类型化失败：RetryInit 没有可重试的内容。
             Command::Shutdown
+            | Command::PeekSession { .. }
             | Command::RetryInit { .. }
             | Command::StopBackgroundTask { .. }
-            | Command::ClearAgentQuota(_) => {}
+            | Command::ClearAgentQuota(_)
+            | Command::ClosePane { .. } => {}
         }
     }
 }

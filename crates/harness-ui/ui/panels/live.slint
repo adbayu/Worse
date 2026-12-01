@@ -5,53 +5,11 @@ import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme/tokens.slint";
 import { Icon, Icons, IconButton } from "../components/controls.slint";
 import { ScreenUi, ScreenView } from "screen.slint";
+import { LiveUi, LiveLine } from "live_ui.slint";
+import { LiveHeader } from "live_header.slint";
+import { LiveEditor } from "live_editor.slint";
 
-// mark: 0 plain, 1 read by the agent, 2 written by the agent, 3 about to change (edit not applied yet).
-export struct LiveLine {
-    no: int,
-    text: string,
-    code-light: styled-text,
-    code-dark: styled-text,
-    highlighted: bool,
-    mark: int,
-}
-
-export struct LiveFile {
-    path: string,
-    name: string,
-    current: bool,
-}
-
-export global LiveUi {
-    // The Live tab is on screen (set by the Side Pane); Rust renders only then.
-    in-out property <bool> active;
-    // What the tab shows: "code" (the file the agent touches) or "screen" (the computer it is using).
-    // With follow on, Rust switches to whichever the agent used last.
-    in-out property <string> view: "code";
-    // Follow the agent: every tool that reads or edits a file moves the view there.
-    in-out property <bool> follow: true;
-    in-out property <bool> follow-subagents: false;
-    in property <string> who;
-    in property <string> path;
-    in property <string> name;
-    // "read" | "edit" | "pending" | "open" | "" (nothing yet).
-    in property <string> action;
-    in property <string> note;
-    in property <[LiveLine]> lines;
-    // Index (into `lines`) the view scrolls to; `epoch` changes on every new view so the highlight flashes.
-    in property <int> focus;
-    in property <int> epoch;
-    // Longest shown line, in character cells (the list scrolls sideways instead of wrapping code).
-    in property <int> cols;
-    // Files the agent touched in the current turn, oldest first.
-    in property <[LiveFile]> trail;
-    // Bumped by Rust when the view should come to the front (a file chip was clicked in the chat).
-    in property <int> open-tick;
-    callback open(string, int);
-    callback set-follow(bool);
-    // The Live panel appeared: Rust renders the current target.
-    callback refresh();
-}
+export { LiveUi, LiveLine, LiveFile } from "live_ui.slint";
 
 component LiveRow inherits Rectangle {
     in property <LiveLine> line;
@@ -137,186 +95,8 @@ export component LivePanel inherits Rectangle {
         }
     }
     VerticalLayout {
-        // Header: what the agent is doing, the file, follow / pause.
-        HorizontalLayout {
-            height: 40px;
-            padding-left: 12px;
-            padding-right: 8px;
-            spacing: 8px;
-            Rectangle {
-                y: (parent.height - self.height) / 2;
-                width: 8px;
-                height: 8px;
-                border-radius: 4px;
-                background: root.screen ? (ScreenUi.busy ? Theme.destructive : Theme.icon-subtlest) : LiveUi.action == "edit" ? Theme.success : LiveUi.action == "pending" ? Theme.warning : LiveUi.action == "read" ? Theme.accent-fg : Theme.icon-subtlest;
-            }
-            VerticalLayout {
-                horizontal-stretch: 1;
-                alignment: center;
-                Text {
-                    text: root.screen ? (ScreenUi.has-shot ? (ScreenUi.agent-name != "" ? ScreenUi.agent-name : @tr("Agent")) : @tr("Computer use")) : LiveUi.path == "" ? @tr("Waiting for the agent to open a file") : LiveUi.name;
-                    font-size: Theme.ui-caption;
-                    font-weight: Theme.weight-semibold;
-                    color: Theme.foreground;
-                    overflow: elide;
-                }
-                if root.screen && ScreenUi.has-shot && ScreenUi.log.length > 0: Text {
-                    text: @tr("On this computer") + " · " + ScreenUi.log[0].kind + " " + ScreenUi.log[0].text;
-                    font-size: Theme.ui-xs + 1px;
-                    color: Theme.foreground-subtlest;
-                    overflow: elide;
-                }
-                if !root.screen && LiveUi.path != "": Text {
-                    text: (LiveUi.who != "" ? LiveUi.who + " · " : "") + (LiveUi.action == "edit" ? @tr("Edited") : LiveUi.action == "pending" ? @tr("About to change") : LiveUi.action == "read" ? @tr("Reading") : @tr("Opened")) + (LiveUi.note != "" ? " · " + LiveUi.note : "");
-                    font-size: Theme.ui-xs + 1px;
-                    color: Theme.foreground-subtlest;
-                    overflow: elide;
-                }
-            }
-            // Code / Screen: only offered when the session can use the computer (or a screenshot is held).
-            if ScreenUi.available || ScreenUi.has-shot: Rectangle {
-                y: (parent.height - self.height) / 2;
-                height: 26px;
-                width: 104px;
-                border-radius: Theme.radius-sm;
-                background: Theme.surface;
-                border-width: 1px;
-                border-color: Theme.border;
-                for v[i] in [{ id: "code", label: @tr("Code") }, { id: "screen", label: @tr("Screen") }]: Rectangle {
-                    x: 2px + i * 50px;
-                    y: 2px;
-                    width: 50px;
-                    height: 22px;
-                    border-radius: Theme.radius-sm - 2px;
-                    background: LiveUi.view == v.id ? Theme.raised : transparent;
-                    accessible-role: button;
-                    accessible-label: v.label;
-                    accessible-checked: LiveUi.view == v.id;
-                    accessible-action-default => {
-                        LiveUi.view = v.id;
-                    }
-                    Text {
-                        text: v.label;
-                        font-size: Theme.ui-xs + 1px;
-                        color: LiveUi.view == v.id ? Theme.foreground : Theme.foreground-subtlest;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => {
-                            LiveUi.view = v.id;
-                        }
-                    }
-                }
-            }
-            if !root.screen: Rectangle {
-                y: (parent.height - self.height) / 2;
-                height: 26px;
-                width: sub-text.preferred-width + 18px;
-                border-radius: Theme.radius-sm;
-                background: LiveUi.follow-subagents ? Theme.raised : sta.has-hover ? Theme.surface-hover : Theme.surface;
-                border-width: 1px;
-                border-color: LiveUi.follow-subagents ? Theme.accent-fg.with-alpha(0.5) : Theme.border;
-                accessible-role: button;
-                accessible-label: @tr("Follow subagents");
-                accessible-checked: LiveUi.follow-subagents;
-                accessible-action-default => {
-                    LiveUi.follow-subagents = !LiveUi.follow-subagents;
-                }
-                sub-text := Text {
-                    text: @tr("Subagents");
-                    font-size: Theme.ui-xs + 1px;
-                    color: LiveUi.follow-subagents ? Theme.foreground : Theme.foreground-subtlest;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-                sta := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        LiveUi.follow-subagents = !LiveUi.follow-subagents;
-                    }
-                }
-            }
-            Rectangle {
-                y: (parent.height - self.height) / 2;
-                height: 26px;
-                width: follow-row.preferred-width;
-                border-radius: Theme.radius-sm;
-                background: fta.has-hover ? Theme.surface-hover : Theme.surface;
-                border-width: 1px;
-                border-color: Theme.border;
-                accessible-role: button;
-                accessible-label: LiveUi.follow ? @tr("Pause following") : @tr("Follow the agent");
-                accessible-action-default => {
-                    LiveUi.set-follow(!LiveUi.follow);
-                }
-                follow-row := HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 9px;
-                    spacing: 5px;
-                    Icon {
-                        y: (parent.height - self.height) / 2;
-                        source: LiveUi.follow ? Icons.pause : Icons.play;
-                        size: 12px;
-                        tint: Theme.icon-subtle;
-                    }
-                    Text {
-                        text: LiveUi.follow ? @tr("Following") : @tr("Paused");
-                        font-size: Theme.ui-xs + 1px;
-                        color: Theme.foreground-subtle;
-                        vertical-alignment: center;
-                    }
-                }
-                fta := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        LiveUi.set-follow(!LiveUi.follow);
-                    }
-                }
-            }
-        }
-        // Trail: the files this turn touched, oldest first; click to look at one.
-        if !root.screen && LiveUi.trail.length > 1: HorizontalLayout {
-            height: 26px;
-            padding-left: 12px;
-            padding-right: 12px;
-            spacing: 2px;
-            alignment: start;
-            for f[i] in LiveUi.trail: HorizontalLayout {
-                spacing: 2px;
-                if i > 0: Text {
-                    text: "→";
-                    font-size: Theme.ui-xs + 1px;
-                    color: Theme.foreground-subtlest;
-                    vertical-alignment: center;
-                }
-                Rectangle {
-                    height: 20px;
-                    width: crumb.preferred-width + 10px;
-                    border-radius: Theme.radius-sm;
-                    background: f.current ? Theme.raised : cta.has-hover ? Theme.hover : transparent;
-                    accessible-role: button;
-                    accessible-label: f.path;
-                    accessible-action-default => {
-                        LiveUi.open(f.path, 0);
-                    }
-                    crumb := Text {
-                        text: f.name;
-                        font-family: Theme.art-font;
-                        font-size: Theme.ui-xs + 1px;
-                        color: f.current ? Theme.foreground : Theme.foreground-subtle;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    cta := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => {
-                            LiveUi.open(f.path, 0);
-                        }
-                    }
-                }
-            }
+        LiveHeader {
+            screen: root.screen;
         }
         Rectangle {
             height: 1px;
@@ -325,7 +105,10 @@ export component LivePanel inherits Rectangle {
         if root.screen: ScreenView {
             vertical-stretch: 1;
         }
-        if !root.screen && LiveUi.lines.length == 0: VerticalLayout {
+        if !root.screen && LiveUi.editing: LiveEditor {
+            vertical-stretch: 1;
+        }
+        if !root.screen && !LiveUi.editing && LiveUi.lines.length == 0: VerticalLayout {
             vertical-stretch: 1;
             alignment: center;
             padding: 24px;
@@ -346,8 +129,8 @@ export component LivePanel inherits Rectangle {
             }
         }
         list := ListView {
-            vertical-stretch: root.screen || LiveUi.lines.length == 0 ? 0 : 1;
-            visible: !root.screen && LiveUi.lines.length > 0;
+            vertical-stretch: root.screen || LiveUi.editing || LiveUi.lines.length == 0 ? 0 : 1;
+            visible: !root.screen && !LiveUi.editing && LiveUi.lines.length > 0;
             scrolled => {
                 // The user scrolled the code: stop moving the view under them.
                 if LiveUi.follow {

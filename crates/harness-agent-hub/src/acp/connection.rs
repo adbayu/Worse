@@ -204,6 +204,7 @@ impl AcpConnection {
         params: Value,
     ) -> oneshot::Receiver<Result<Value, RpcError>> {
         let (tx, rx) = oneshot::channel();
+        crate::debug_log::outgoing(self.pid, method, &params);
         let id = {
             let Ok(mut state) = self.state.lock() else {
                 let _ = tx.send(Err(RpcError::exited()));
@@ -247,6 +248,7 @@ impl AcpConnection {
 
     /// Sends a notification (e.g. `session/cancel`).
     pub fn notify(&self, method: &str, params: Value) {
+        crate::debug_log::outgoing(self.pid, method, &params);
         let _ = self.write(envelope(vec![
             ("method", Value::from(method)),
             ("params", params),

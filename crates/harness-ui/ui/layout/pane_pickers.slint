@@ -1,0 +1,289 @@
+// Mode / model / effort pickers of an extra chat widget: a copy of the main composer's `chat/picker_bar.slint` and
+// `chat/picker_menu.slint` that reads the widget's own `PaneDock` instead of the `DockUi` global and sends picks to
+// its session (`GridUi.pane-pick`). The open menu is local to the widget (`open`).
+// 修复：额外聊天只有一个模型选择，样式也和主聊天不同；现在和主聊天一样有模式 / 模型 / 努力程度选择器和同样的菜单。
+import { Theme } from "../theme/tokens.slint";
+import { Button, IconButton, Icons, MenuItem, MenuShell, SectionLabel } from "../components/controls.slint";
+import { DockUi } from "../chat/dock_ui.slint";
+import { OptionItem, MenuRule, MenuHeading } from "../chat/picker_menu.slint";
+import { GridUi, PaneDock } from "grid_ui.slint";
+
+component PanePickerButton inherits HorizontalLayout {
+    in property <PaneDock> dock;
+    in property <string> which;
+    in property <string> value;
+    in-out property <string> open;
+    in-out property <length> anchor;
+    horizontal-stretch: 0;
+    alignment: center;
+    Button {
+        y: (parent.height - self.height) / 2;
+        variant: "ghost";
+        size: "sm";
+        text: root.value;
+        trailing-chevron: true;
+        label: DockUi.picker-label(root.which) + ": " + root.value;
+        text-color: root.which == "mode" && root.dock.machine ? Theme.destructive : root.which == "mode" && (root.dock.research || root.dock.code-mode) ? Theme.brand : Theme.foreground-subtle;
+        enabled: !root.dock.locked && !root.dock.pending;
+        clicked => {
+            root.anchor = root.absolute-position.x;
+            root.open = root.open == root.which ? "" : root.which;
+        }
+    }
+}
+
+// Picker row of the composer footer: three buttons, Model + options button, or options button only.
+export component PanePickerBar inherits Rectangle {
+    in property <PaneDock> dock;
+    in-out property <string> open;
+    in-out property <length> anchor;
+    in-out property <string> layout: "full";
+    horizontal-stretch: 1;
+    min-width: root.count > 0 ? Theme.control : 0px;
+    preferred-width: root.full-w;
+    property <length> gap: 2px;
+    property <length> chrome: 8px + 4px + 12px + 6px;
+    property <length> mode-w: root.dock.modes.length > 0 ? mode-t.preferred-width + root.chrome : 0px;
+    property <length> model-w: root.dock.models.length > 0 ? model-t.preferred-width + root.chrome : 0px;
+    property <length> effort-w: root.dock.efforts.length > 0 && root.dock.models.length == 0 ? effort-t.preferred-width + root.chrome : 0px;
+    property <int> count: (root.dock.modes.length > 0 ? 1 : 0) + (root.dock.models.length > 0 ? 1 : 0) + (root.dock.efforts.length > 0 ? 1 : 0);
+    property <length> full-w: root.mode-w + root.model-w + root.effort-w + max(0, root.count - 1) * root.gap;
+    property <bool> collapsible: root.dock.modes.length > 0 || root.dock.efforts.length > 0;
+    property <length> medium-w: root.model-w + (root.dock.models.length > 0 ? root.gap : 0px) + Theme.control;
+    property <string> level: root.full-w <= root.width || !root.collapsible ? "full" : root.medium-w <= root.width ? "medium" : "compact";
+    init => {
+        root.layout = root.level;
+    }
+    changed level => {
+        root.layout = root.level;
+        root.open = "";
+    }
+    mode-t := Text {
+        visible: false;
+        width: 0px;
+        height: 0px;
+        text: root.dock.mode-name;
+        font-size: Theme.ui-base;
+        accessible-role: none;
+    }
+    model-t := Text {
+        visible: false;
+        width: 0px;
+        height: 0px;
+        text: root.dock.efforts.length > 0 ? root.dock.model-name + "  " + root.dock.effort-name : root.dock.model-name;
+        font-size: Theme.ui-base;
+        accessible-role: none;
+    }
+    effort-t := Text {
+        visible: false;
+        width: 0px;
+        height: 0px;
+        text: root.dock.effort-name;
+        font-size: Theme.ui-base;
+        accessible-role: none;
+    }
+    HorizontalLayout {
+        x: 0px;
+        width: self.preferred-width;
+        height: root.height;
+        spacing: root.gap;
+        if root.level != "compact" && root.dock.models.length > 0: PanePickerButton {
+            dock: root.dock;
+            which: "model";
+            value: root.dock.efforts.length > 0 && root.level == "full" ? root.dock.model-name + "  " + root.dock.effort-name : root.dock.model-name;
+            open <=> root.open;
+            anchor <=> root.anchor;
+        }
+        if root.level == "full" && root.dock.efforts.length > 0 && root.dock.models.length == 0: PanePickerButton {
+            dock: root.dock;
+            which: "effort";
+            value: root.dock.effort-name;
+            open <=> root.open;
+            anchor <=> root.anchor;
+        }
+        if root.level == "full" && root.dock.modes.length > 0: PanePickerButton {
+            dock: root.dock;
+            which: "mode";
+            value: root.dock.mode-name;
+            open <=> root.open;
+            anchor <=> root.anchor;
+        }
+        if root.level != "full": VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.sliders-horizontal;
+                label: @tr("Mode & effort");
+                icon-size: Theme.icon-sm;
+                enabled: !root.dock.locked && !root.dock.pending;
+                active: root.open == "options";
+                clicked => {
+                    root.anchor = self.absolute-position.x;
+                    root.open = root.open == "options" ? "" : "options";
+                }
+            }
+        }
+    }
+}
+
+// One section of the options popup: header + the choices of one picker.
+component PaneOptionSection inherits VerticalLayout {
+    in property <PaneDock> dock;
+    in property <string> which;
+    callback pick(string, string);
+    spacing: 2px;
+    HorizontalLayout {
+        padding-left: 8px;
+        SectionLabel {
+            height: 24px;
+            text: DockUi.picker-label(root.which);
+        }
+    }
+    for o in (root.which == "mode" ? root.dock.modes : root.which == "model" ? root.dock.models : root.dock.efforts): MenuItem {
+        text: o.name;
+        checked: o.id == (root.which == "mode" ? root.dock.mode : root.which == "model" ? root.dock.model : root.dock.effort);
+        clicked => {
+            root.pick(root.which, o.id);
+        }
+    }
+}
+
+// The open picker's menu, above the button that opened it (kept inside the composer).
+export component PanePickerMenu inherits HorizontalLayout {
+    in property <PaneDock> dock;
+    in property <string> session;
+    in property <string> layout;
+    in property <length> anchor;
+    in-out property <string> open;
+    alignment: start;
+    // Set from `report` (binding it to the position would be a layout loop, as in `chat/picker_menu.slint`).
+    property <length> pad;
+    padding-left: root.pad;
+    function report() {
+        root.pad = clamp(root.anchor - self.absolute-position.x, 0px, max(0px, self.width - 312px));
+    }
+    init => {
+        root.report();
+    }
+    changed anchor => {
+        root.report();
+    }
+    changed absolute-position => {
+        root.report();
+    }
+    changed width => {
+        root.report();
+    }
+    // 先发送选择再关闭菜单（关闭会销毁菜单，之后再读属性会读到空值）。
+    function pick(which: string, id: string) {
+        GridUi.pane-pick(root.session, which, id);
+        root.open = "";
+    }
+    if root.open == "mode": MenuShell {
+        width: 304px;
+        MenuHeading {
+            text: @tr("Mode");
+        }
+        for o[i] in root.dock.modes: OptionItem {
+            text: o.name;
+            description: DockUi.mode-description(o.id);
+            hint: (i + 1) + "";
+            checked: !root.dock.machine && o.id == root.dock.mode;
+            clicked => {
+                root.pick("mode", o.id);
+            }
+        }
+        MenuRule { }
+        OptionItem {
+            text: @tr("Machine");
+            description: @tr("Full access: no prompts, controls this computer");
+            checked: root.dock.machine;
+            clicked => {
+                root.pick("mode", "harness:machine");
+            }
+        }
+        OptionItem {
+            text: "Deep research";
+            description: "Search the web and write a sourced report";
+            checked: root.dock.research;
+            clicked => {
+                root.pick("mode", "harness:research");
+            }
+        }
+        if root.dock.code-mode-supported: MenuRule { }
+        if root.dock.code-mode-supported: OptionItem {
+            text: "Code mode";
+            checkbox: true;
+            description: "Write one script that calls many tools";
+            checked: root.dock.code-mode;
+            clicked => {
+                root.pick("mode", "harness:codemode");
+            }
+        }
+    }
+    if root.open == "model": MenuShell {
+        width: 260px;
+        Flickable {
+            height: min(root.dock.models.length * 34px, 340px);
+            content-height: root.dock.models.length * 34px;
+            VerticalLayout {
+                width: parent.width;
+                spacing: 2px;
+                for o[i] in root.dock.models: OptionItem {
+                    text: o.name;
+                    hint: root.dock.models.length > 8 ? "" : (i + 1) + "";
+                    checked: o.id == root.dock.model;
+                    clicked => {
+                        root.pick("model", o.id);
+                    }
+                }
+            }
+        }
+        if root.dock.efforts.length > 0: MenuRule { }
+        if root.dock.efforts.length > 0: OptionItem {
+            text: @tr("Effort");
+            hint: root.dock.effort-name;
+            submenu: true;
+            clicked => {
+                root.open = "effort";
+            }
+        }
+    }
+    if root.open == "effort": MenuShell {
+        width: 260px;
+        MenuHeading {
+            text: @tr("Effort");
+        }
+        for o[i] in root.dock.efforts: OptionItem {
+            text: o.name;
+            hint: (i + 1) + "";
+            checked: o.id == root.dock.effort;
+            clicked => {
+                root.pick("effort", o.id);
+            }
+        }
+    }
+    if root.open == "options": MenuShell {
+        width: 280px;
+        if root.dock.modes.length > 0: PaneOptionSection {
+            dock: root.dock;
+            which: "mode";
+            pick(which, id) => {
+                root.pick(which, id);
+            }
+        }
+        if root.layout == "compact" && root.dock.models.length > 0: PaneOptionSection {
+            dock: root.dock;
+            which: "model";
+            pick(which, id) => {
+                root.pick(which, id);
+            }
+        }
+        if root.dock.efforts.length > 0: PaneOptionSection {
+            dock: root.dock;
+            which: "effort";
+            pick(which, id) => {
+                root.pick(which, id);
+            }
+        }
+    }
+}

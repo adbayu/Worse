@@ -66,7 +66,8 @@ impl SessionActor {
             .as_ref()
             .map(|r| r.text.clone())
             .unwrap_or_default();
-        let error_is_generic_codex = agent.as_str() == "codex"
+        // 修复：按 dialect/kind 识别 Codex，而不是字面 id，其他 id 的 Codex agent 也能识别用量上限。
+        let error_is_generic_codex = crate::codex_delegate::is_codex(&self.ctx, agent)
             && error.message.trim().eq_ignore_ascii_case("Internal error");
         let partial_is_codex_limit = crate::quota::is_codex_usage_limit_notice(&partial);
         if error_is_generic_codex && partial_is_codex_limit {
@@ -209,6 +210,7 @@ impl SessionActor {
             take_after_snapshot(&self.ctx, turn_id, &self.row.workspace_path).await;
         }
         self.tool_marks.remove(turn_id);
+        self.ctx.subagents.coord.peers.ended(&self.row.id, turn_id);
         if let Some(turn) = self.turn_mut(turn_id) {
             turn.status = status;
             turn.stop_reason = stop_reason;

@@ -9,8 +9,10 @@ mod bridge;
 mod chat;
 mod computer_mcp;
 mod core;
+mod debug_view;
 mod files;
 mod gitui;
+mod grid_layout;
 mod highlight;
 mod import;
 mod inbox;
@@ -30,7 +32,6 @@ mod plan_view;
 mod plugins;
 mod release_update;
 mod remote;
-mod security;
 mod settings;
 mod setup;
 mod skills;
@@ -151,6 +152,8 @@ pub fn run() -> ExitCode {
     settings::decision::install(&window, &data_dir);
     plugins::install(&window, settings_tx.clone(), &data_dir);
     media::install(&window);
+    debug_view::install(&window);
+    grid_layout::install(&window);
     skills::install(&window, settings_tx, &data_dir);
     // §9.10：首次启动检查与 Set up agents 对话框。
     setup::install(&window, first_run_done);
@@ -166,7 +169,6 @@ pub fn run() -> ExitCode {
     import::install(&window);
     remote::install(&window, &data_dir);
     plan_usage::install(&window);
-    security::install(&window, &base);
     install_window_chrome(&window);
     window_frame::install(&window);
     install_restart_for_update(&window, &workspace_dir);
@@ -193,7 +195,6 @@ pub fn run() -> ExitCode {
     bridge::teardown();
     chat::teardown();
     panels::teardown();
-    security::teardown();
     drop(window);
     panels::trace("main: joining core thread");
     if core_thread.join().is_err() {

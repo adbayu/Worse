@@ -96,6 +96,14 @@ pub(super) struct TurnState {
 }
 
 impl TurnState {
+    /// Fresh view state of an extra live chat (`bridge/panes.rs`): thinking rows get negative ids like here.
+    pub(super) fn for_pane() -> Self {
+        Self {
+            next_thought: -2,
+            ..Self::default()
+        }
+    }
+
     pub(super) fn shift_rows(&mut self, by: usize) {
         if let Some((_, index)) = self.thought.as_mut() {
             *index += by;
@@ -298,9 +306,10 @@ impl UiState {
 /// Wires the `ChatUi` callbacks of Phase 9.2 R8–R18.
 pub(super) fn wire(window: &crate::ui::AppWindow) {
     let ui = window.global::<ChatUi>();
-    ui.on_toggle_detail(|id| with_state(|s| s.toggle_detail(id)));
-    ui.on_toggle_group(|id| with_state(|s| s.toggle_run(id)));
-    ui.on_turn_action(|action, id| with_state(|s| s.turn_action(&action, id)));
+    // 修复：额外的聊天组件也渲染完整对话；指针在它上面时，行操作（展开、复制…）作用于它的会话而不是主聊天。
+    ui.on_toggle_detail(|id| super::panes::with_context(|s| s.toggle_detail(id)));
+    ui.on_toggle_group(|id| super::panes::with_context(|s| s.toggle_run(id)));
+    ui.on_turn_action(|action, id| super::panes::with_context(|s| s.turn_action(&action, id)));
     ui.on_session_action(|action, id| with_state(|s| s.session_action(&action, &id)));
     ui.on_group_action(|action, id| with_state(|s| s.group_action(&action, &id)));
     ui.on_drop_session(|session, group| with_state(|s| s.drop_session(&session, &group)));

@@ -308,6 +308,7 @@ impl SessionActor {
         let blocks = self
             .prompt_blocks(&turn_id, &agent, ready.fresh, previous_seq, caps)
             .await;
+        crate::debug_log::name_session(&ready.native, self.row.id.as_str());
         let receiver = ready.connection.send_request(
             "session/prompt",
             json!({"sessionId": ready.native, "prompt": blocks}),

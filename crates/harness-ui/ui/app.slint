@@ -52,8 +52,8 @@ import { ImportUi, ImportRow } from "./settings/import.slint";
 import { RemoteUi, RemoteDevice } from "./settings/remote.slint";
 export { RemoteUi, RemoteDevice }
 export { ImportUi, ImportRow }
-import { SecurityUi, VulnRow } from "./settings/globals.slint";
 import { PerformanceUi } from "./settings/performance.slint";
+import { DebugUi } from "./settings/debug.slint";
 import { BoardUi, BoardPage, BoardCard, BoardColumn } from "./board/board.slint";
 import { OrchLiveUi, OrchestraLive } from "./orchestra/live.slint";
 import { PrdUi, PrdPage, PrdSpec, PrdPhase, PrdNode } from "./orchestra/prd_page.slint";
@@ -62,8 +62,8 @@ import { WorkUi, SlideThumb, SheetTab, SheetCellView, SheetRowView } from "./wor
 import { WorkLibraryUi, WorkItemCard } from "./work/work_page.slint";
 import { WorkPresent } from "./work/work_present.slint";
 export { WorkUi, SlideThumb, SheetTab, SheetCellView, SheetRowView, WorkLibraryUi, WorkItemCard }
-export { SecurityUi, VulnRow }
 export { PerformanceUi }
+export { DebugUi }
 export { BoardUi, BoardCard, BoardColumn }
 export { OrchestraUi, OrchNode, OrchEdge, OrchLink, OrchAgent, OrchConn }
 export { InboxUi, InboxSourceRow, InboxTicketRow, InboxTriggerRow, InboxNotice }
@@ -86,6 +86,9 @@ import { ChatDock } from "./chat/chat_dock.slint";
 import { ChatTranscript } from "./chat/transcript.slint";
 import { MenuLayer } from "./chat/menu_layer.slint";
 import { SidebarResizer, SidePaneResizer } from "./components/sidebar_resizer.slint";
+import { GridUi } from "./layout/grid_ui.slint";
+import { GridFrames, GridOverlay, GridPanes } from "./layout/grid_frames.slint";
+export { GridUi, GridCell, PeekLine, PeekOption, PeekView } from "./layout/grid_ui.slint";
 
 export component AppWindow inherits Window {
     title: "Harness";
@@ -113,7 +116,9 @@ export component AppWindow inherits Window {
     callback restart-for-update();
     in property <string> workspace-initial;
     in-out property <bool> sidebar-hidden;
-    property <bool> show-sidebar: !root.narrow && !root.sidebar-hidden;
+    property <bool> show-sidebar: !root.narrow && !root.sidebar-hidden && !Look.no-sidebar;
+    // Widget grid (Look.grid, `ui/layout/grid_ui.slint`); phones keep the single-column layout.
+    property <bool> grid: Look.grid && !root.narrow;
     // 修复：Windows 上默认字体回退会为汉字选到日文字体，简体专用字（会话、设置、语言…）显示为方框；
     // 由 Rust 按平台传入含简体中文字形的 UI 字体（空字符串 = Slint 默认）。
     in property <string> ui-font-family;
@@ -420,14 +425,21 @@ export component AppWindow inherits Window {
             width: parent.width;
             height: parent.height;
         }
-        HorizontalLayout {
+        // Liquid-glass redesign: sidebar, chat and side pane float as rounded glass cards over the backdrop.
+        // Placed by hand (not a layout) so the sidebar can sit on either side (Look.sidebar-right).
+        Rectangle {
             visible: !GraphUi.view-wide;
-            // Liquid-glass redesign: sidebar, chat and side pane float as rounded glass cards over the backdrop.
-            padding: Theme.frame-gap;
-            spacing: Theme.frame-gap;
-            if root.show-sidebar: VerticalLayout {
-                width: root.sidebar-w;
+            // In the grid the sidebar card is the sessions widget, over its frame's body.
+            if root.show-sidebar || (root.grid && GridUi.sessions.shown): VerticalLayout {
+                x: root.grid ? desk.absolute-position.x + GridUi.x(GridUi.sessions) : Look.sidebar-right ? parent.width - Theme.frame-gap - root.sidebar-w : Theme.frame-gap;
+                // 修复：网格里 Sessions 的框不填充，卡片只从标题条下面开始，标题条（拖动把手）那一条是空的缝；
+                // 现在卡片盖住整个框，内容按标题条高度下移。
+                y: root.grid ? desk.absolute-position.y + GridUi.y(GridUi.sessions) : Theme.frame-gap;
+                width: root.grid ? GridUi.w(GridUi.sessions) : root.sidebar-w;
+                height: root.grid ? GridUi.h(GridUi.sessions) : parent.height - Theme.frame-gap * 2;
                 SidebarCard {
+                    in-grid: root.grid;
+                    top-pad: root.grid ? GridUi.header : 0px;
                     native-frame: root.native-frame;
                     window-width: root.width;
                     win-maximized: root.win-maximized;
@@ -447,7 +459,10 @@ export component AppWindow inherits Window {
                 }
             }
             VerticalLayout {
-            horizontal-stretch: 1;
+            x: root.show-sidebar && !Look.sidebar-right ? Theme.frame-gap * 2 + root.sidebar-w : Theme.frame-gap;
+            y: Theme.frame-gap;
+            width: root.main-area-w;
+            height: parent.height - Theme.frame-gap * 2;
             // Topbar: floats directly on the backdrop (no fill, no rule) above the chat card.
             TopBar {
                 narrow: root.narrow;
@@ -467,15 +482,43 @@ export component AppWindow inherits Window {
                 window-action(a) => { root.window-action(a); }
                 open-memory-graph => { root.open-memory-graph(); }
             }
-            HorizontalLayout {
+            // Everything below the top bar, placed by hand: classic columns (chat, side pane) or the widget
+            // grid, whose cards, headers and grips come from GridFrames/GridOverlay.
+            desk := Rectangle {
                 vertical-stretch: 1;
-                padding-right: 0px;
-                padding-bottom: 0px;
-                spacing: Theme.frame-gap;
+                // 修复：desk 没有显式尺寸约束时，Slint 会把子元素（聊天列、权限卡片）的宽度当作 desk 的 max-width，
+                // 弹出权限/提问卡片后 desk 只占左半边，右边空白；显式放开约束，宽度永远跟随外层布局。
+                min-width: 0px;
+                max-width: 100000px;
+                min-height: 0px;
+                max-height: 100000px;
+                horizontal-stretch: 1;
+                // 修复：IDE 布局用 HorizontalLayout 按 stretch 分配，编辑器被挤窄、Live 面板占满；改为手动定位，网格模式由 GridUi 决定。
+                property <length> gap: Theme.frame-gap;
+                property <length> pane-w: !root.grid && root.files-open && !root.narrow ? root.side-pane-actual-w : 0px;
+                property <length> rest: self.width - (self.pane-w > 0px ? self.pane-w + self.gap : 0px);
+                property <length> chat-w: self.rest;
+                init => {
+                    GridUi.desk-w = self.width;
+                    GridUi.desk-h = self.height;
+                    GridUi.desk-x = self.absolute-position.x;
+                    GridUi.desk-y = self.absolute-position.y;
+                }
+                // The origin moves with the size (sidebar, top bar), so it is refreshed together with it.
+                changed width => { GridUi.desk-w = self.width; GridUi.desk-x = self.absolute-position.x; }
+                changed height => { GridUi.desk-h = self.height; GridUi.desk-y = self.absolute-position.y; }
+                if root.grid: GridFrames {
+                    width: parent.width;
+                    height: parent.height;
+                }
                 // Main column: flat on the backdrop (no card). The dither field hugs its edges and stays clear of
                 // the transcript column; on the empty chat it comes further in and shimmers.
                 main-panel := Rectangle {
-                    horizontal-stretch: 1;
+                    visible: !root.grid || GridUi.chat.shown;
+                    x: root.grid ? GridUi.x(GridUi.chat) : 0px;
+                    y: root.grid ? GridUi.body-y(GridUi.chat) : 0px;
+                    width: root.grid ? GridUi.w(GridUi.chat) : desk.chat-w;
+                    height: root.grid ? GridUi.body-h(GridUi.chat) : parent.height;
                     clip: true;
                     DitherField {
                         lively: Look.field-motion != "off" && (root.chat.length == 0 || Look.field-motion == "always") && !root.settings-open;
@@ -529,8 +572,17 @@ export component AppWindow inherits Window {
                         }
                     }
                 }
-                if root.files-open && !root.narrow: SidePane {
-                    width: root.side-pane-actual-w;
+                if root.grid: GridPanes {
+                    width: parent.width;
+                    height: parent.height;
+                    files: root.files;
+                    workspace: root.workspace;
+                    toggle(i) => { root.toggle-file(i); }
+                }
+                if desk.pane-w > 0px: SidePane {
+                    x: desk.width - desk.pane-w;
+                    width: desk.pane-w;
+                    height: parent.height;
                     wide <=> root.side-pane-wide;
                     tab <=> root.side-tab;
                     files: root.files;
@@ -542,20 +594,25 @@ export component AppWindow inherits Window {
                         root.files-open = false;
                     }
                 }
+                if root.grid: GridOverlay {
+                    width: parent.width;
+                    height: parent.height;
+                }
             }
             }
         }
 
         // Sidebar resize handle (ZCode: drag the sidebar edge; 200–420px). Width is UI-local.
         if root.show-sidebar: SidebarResizer {
-            x: Theme.frame-gap + root.sidebar-w + Theme.frame-gap / 2 - 3px;
+            x: Look.sidebar-right ? parent.width - Theme.frame-gap - root.sidebar-w - Theme.frame-gap / 2 - 3px : Theme.frame-gap + root.sidebar-w + Theme.frame-gap / 2 - 3px;
             y: Theme.topbar-height;
             height: parent.height - Theme.topbar-height * 2;
             sidebar-w <=> root.sidebar-w;
+            mirrored: Look.sidebar-right;
         }
         // Right side-pane resize handle: sits in the gap so dragging never hits the chat scrollbar.
-        if root.files-open && !root.narrow: SidePaneResizer {
-            x: parent.width - Theme.frame-gap - root.side-pane-actual-w - Theme.frame-gap / 2 - 5px;
+        if root.files-open && !root.narrow && !root.grid: SidePaneResizer {
+            x: parent.width - Theme.frame-gap - root.side-pane-actual-w - Theme.frame-gap / 2 - 5px - (root.show-sidebar && Look.sidebar-right ? root.sidebar-w + Theme.frame-gap : 0px);
             y: Theme.topbar-height;
             height: parent.height - Theme.topbar-height - Theme.frame-gap;
             pane-w <=> root.side-pane-w;
@@ -571,7 +628,8 @@ export component AppWindow inherits Window {
         }
 
         // Narrow (phone-size) layout: sessions drawer and files sheet as overlays.
-        if root.narrow && root.drawer-open: NarrowDrawer {
+        // Also the session list of layouts without a sidebar column (Look.no-sidebar).
+        if (root.narrow || Look.no-sidebar) && root.drawer-open: NarrowDrawer {
             sessions: root.sessions;
             workspace-initial: root.workspace-initial;
             workspace-name: root.workspace-name;

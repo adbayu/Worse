@@ -20,6 +20,20 @@ pub enum Command {
     OpenSessionAll {
         session: SessionId,
     },
+    /// Opens `session` as an extra live view (a full chat widget on the grid) next to the main one: the core
+    /// keeps its item bookkeeping and streams its events like the main session's, and answers with
+    /// `Event::SessionOpened`. The main session, panels and find target do not change.
+    OpenPane {
+        session: SessionId,
+    },
+    /// Drops the extra live view of `session` (its widget closed). No-op for the main session.
+    ClosePane {
+        session: SessionId,
+    },
+    /// A read-only glance at a session that is not open (extra chat widgets on the grid).
+    PeekSession {
+        session: SessionId,
+    },
     /// The agent is a parameter of every send (one session, many agents).
     Send {
         session: SessionId,

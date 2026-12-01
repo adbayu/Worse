@@ -40,19 +40,31 @@ impl Hub {
             .await?
             .ok_or_else(|| {
                 ApiError::InvalidArgument(
-                    "add this project's repository in Settings › Inbox first".into(),
+                    "this project has no GitHub origin remote: add its repository in Settings › Inbox"
+                        .into(),
                 )
             })
     }
 
     pub(crate) async fn do_link_board(&self, workspace_key: String) -> ApiResult<Board> {
         self.check_open()?;
-        let source = self.board_source(&workspace_key).await?;
-        let link = create_link(&source.repo)
+        // 修复：没有 Inbox 源时用工作区 git origin 的仓库关联（source_id 留空，同步时以看板 key 作为路径）。
+        let (repo, source_id) = match self.board_source(&workspace_key).await {
+            Ok(source) => (source.repo, source.id),
+            Err(error) => {
+                let path = workspace_key.clone();
+                let repo = tokio::task::spawn_blocking(move || super::git_remote::repo_of(&path))
+                    .await
+                    .ok()
+                    .flatten()
+                    .ok_or(error)?;
+                (repo, String::new())
+            }
+        };
+        let link = create_link(&repo)
             .await
             .map_err(ApiError::InvalidArgument)?;
         let key = workspace_key.clone();
-        let source_id = source.id.clone();
         self.ctx
             .store
             .run(move |c| {

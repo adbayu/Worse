@@ -1,0 +1,185 @@
+// Settings › Appearance › Layout: how the window's cards look (glass / solid / clear), the sidebar colour,
+// what a sidebar session row shows, and corner shape. Rust mirrors the values into `Look`.
+import { Theme } from "../../theme/tokens.slint";
+import { SettingsUi } from "../globals.slint";
+import { Group, SettingRow, SegmentedControl } from "../parts.slint";
+import { BoolRow, Swatch } from "./parts.slint";
+import { SnapGrid } from "../../layout/snap_grid.slint";
+
+export component LayoutCard inherits Group {
+    in property <bool> stacked;
+    property <string> tint: SettingsUi.get-string("appearance.sidebarTint", SettingsUi.rev);
+    title: @tr("Layout");
+    note: @tr("Customise every panel");
+    SettingRow {
+        first: true;
+        stacked: true;
+        wide: true;
+        title: @tr("Window layout");
+        description: @tr("Where the sessions, chat and Live code view sit. Files you click in the Files panel open in Live; the top bar's layout button switches quickly.");
+        SnapGrid {
+            thumb-w: 84px;
+            per-row: 3;
+        }
+    }
+    SettingRow {
+        stacked: root.stacked;
+        wide: true;
+        pad-y: 10px;
+        title: @tr("Sidebar");
+        description: @tr("Glass is frosted and see-through, Solid is an opaque card, Clear drops the card entirely.");
+        SegmentedControl {
+            label: @tr("Sidebar");
+            options: [{ id: "glass", label: @tr("Glass") }, { id: "solid", label: @tr("Solid") }, { id: "clear", label: @tr("Clear") }];
+            current: SettingsUi.get-string("appearance.sidebarStyle", SettingsUi.rev);
+            select(id) => {
+                SettingsUi.set-string("appearance.sidebarStyle", id);
+            }
+        }
+    }
+    SettingRow {
+        stacked: root.stacked;
+        wide: true;
+        pad-y: 10px;
+        title: @tr("Sidebar colour");
+        description: @tr("A colour wash over the sidebar card. The first swatch keeps the theme colour.");
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: end;
+            for s in [
+                { c: Theme.border-hover, h: "" },
+                { c: #7cc4ff, h: "#7CC4FF" },
+                { c: #5fd8cb, h: "#5FD8CB" },
+                { c: #b18cff, h: "#B18CFF" },
+                { c: #f2708a, h: "#F2708A" },
+                { c: #f5b14c, h: "#F5B14C" },
+                { c: #c8f04a, h: "#C8F04A" },
+            ]: Swatch {
+                tint: s.c;
+                hex: s.h == "" ? @tr("Theme default") : s.h;
+                selected: root.tint == s.h;
+                picked => {
+                    SettingsUi.set-string("appearance.sidebarTint", s.h);
+                }
+            }
+        }
+    }
+    SettingRow {
+        stacked: root.stacked;
+        wide: true;
+        pad-y: 10px;
+        title: @tr("Prompt box");
+        description: @tr("Glass lets the backdrop and wallpaper show through the message box.");
+        SegmentedControl {
+            label: @tr("Prompt box");
+            options: [{ id: "glass", label: @tr("Glass") }, { id: "solid", label: @tr("Solid") }];
+            current: SettingsUi.get-string("appearance.composerStyle", SettingsUi.rev);
+            select(id) => {
+                SettingsUi.set-string("appearance.composerStyle", id);
+            }
+        }
+    }
+    SettingRow {
+        stacked: root.stacked;
+        wide: true;
+        pad-y: 10px;
+        title: @tr("Side panel");
+        description: @tr("Files, Git, Terminal and Overview beside the chat.");
+        SegmentedControl {
+            label: @tr("Side panel");
+            options: [{ id: "glass", label: @tr("Glass") }, { id: "solid", label: @tr("Solid") }];
+            current: SettingsUi.get-string("appearance.paneStyle", SettingsUi.rev);
+            select(id) => {
+                SettingsUi.set-string("appearance.paneStyle", id);
+            }
+        }
+    }
+    SettingRow {
+        stacked: root.stacked;
+        wide: true;
+        pad-y: 10px;
+        title: @tr("Corners");
+        description: @tr("Corner shape of the sidebar, side panel and prompt box.");
+        SegmentedControl {
+            label: @tr("Corners");
+            options: [{ id: "square", label: @tr("Square") }, { id: "soft", label: @tr("Soft") }, { id: "round", label: @tr("Round") }];
+            current: SettingsUi.get-string("appearance.corners", SettingsUi.rev);
+            select(id) => {
+                SettingsUi.set-string("appearance.corners", id);
+            }
+        }
+    }
+    SettingRow {
+        stacked: root.stacked;
+        wide: true;
+        pad-y: 10px;
+        title: @tr("New session & search");
+        description: @tr("Button is the large New session button with a search box. Simple shows plain rows like a menu. Icons keeps only two small icons in the sidebar's title row.");
+        SegmentedControl {
+            label: @tr("New session & search");
+            options: [{ id: "button", label: @tr("Button") }, { id: "list", label: @tr("Simple") }, { id: "icons", label: @tr("Icons") }];
+            current: SettingsUi.get-string("appearance.sidebarActions", SettingsUi.rev);
+            select(id) => {
+                SettingsUi.set-string("appearance.sidebarActions", id);
+            }
+        }
+    }
+    SettingRow {
+        stacked: root.stacked;
+        wide: true;
+        pad-y: 10px;
+        title: @tr("Sidebar title");
+        description: @tr("The Harness mark and name at the top of the sidebar.");
+        SegmentedControl {
+            label: @tr("Sidebar title");
+            options: [{ id: "full", label: @tr("Logo & name") }, { id: "logo", label: @tr("Logo") }, { id: "none", label: @tr("None") }];
+            current: SettingsUi.get-string("appearance.brand", SettingsUi.rev);
+            select(id) => {
+                SettingsUi.set-string("appearance.brand", id);
+            }
+        }
+    }
+    BoolRow {
+        stacked: root.stacked;
+        pad-y: 10px;
+        key: "appearance.navArrows";
+        title: @tr("Back and forward arrows");
+        description: @tr("Step through the sessions you opened, from the sidebar's title row.");
+    }
+    BoolRow {
+        stacked: root.stacked;
+        pad-y: 10px;
+        key: "appearance.sectionLabels";
+        title: @tr("Sessions header");
+        description: @tr("The Sessions label above the list, with its New group button.");
+    }
+    SettingRow {
+        stacked: root.stacked;
+        wide: true;
+        pad-y: 10px;
+        title: @tr("Session details");
+        description: @tr("The line under each session title in the sidebar.");
+        SegmentedControl {
+            label: @tr("Session details");
+            options: [{ id: "full", label: @tr("Agent & time") }, { id: "time", label: @tr("Time") }, { id: "none", label: @tr("Title only") }];
+            current: SettingsUi.get-string("appearance.sessionMeta", SettingsUi.rev);
+            select(id) => {
+                SettingsUi.set-string("appearance.sessionMeta", id);
+            }
+        }
+    }
+    BoolRow {
+        stacked: root.stacked;
+        pad-y: 10px;
+        key: "appearance.agentDot";
+        title: @tr("Agent colour dot");
+        description: @tr("A dot in the agent's colour before each session.");
+    }
+    BoolRow {
+        stacked: root.stacked;
+        pad-y: 10px;
+        key: "appearance.accountCard";
+        title: @tr("Account card");
+        description: @tr("Workspace, plan usage and the settings button at the bottom of the sidebar. When hidden, a gear next to the sidebar toggle opens Settings.");
+    }
+}

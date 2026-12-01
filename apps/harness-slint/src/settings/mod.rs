@@ -67,7 +67,6 @@ const NAV: &[(&str, i32)] = &[
     ("usage", 0),
     ("inbox", 0),
     ("remote", 0),
-    ("security", 0),
     ("shortcuts", 0),
     ("instructions", 1),
     ("memory", 1),
@@ -81,6 +80,7 @@ const NAV: &[(&str, i32)] = &[
     ("archive", 2),
     ("import", 2),
     ("performance", 2),
+    ("debug", 2),
 ];
 
 const ROW_PAGE: i32 = 10;

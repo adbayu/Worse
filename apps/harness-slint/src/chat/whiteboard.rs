@@ -30,6 +30,8 @@ struct Board {
     background: Option<RgbaImage>,
     /// File of the image chip being annotated (that chip is replaced by the result on attach).
     annotating: Option<String>,
+    /// Extra chat widget (session) the drawing goes to; `None` = the main composer.
+    pane: Option<String>,
 }
 
 thread_local! {
@@ -98,6 +100,7 @@ impl Board {
         self.live = None;
         self.background = None;
         self.annotating = None;
+        self.pane = None;
         let ui = self.ui();
         ui.set_has_background(false);
         ui.set_background(slint::Image::default());
@@ -218,8 +221,17 @@ pub fn open(index: i32) {
     });
 }
 
+/// Opens an empty whiteboard whose drawing is attached to the extra chat widget of `session`.
+pub fn open_for_pane(session: &str) {
+    with_board(|b| {
+        b.reset();
+        b.pane = Some(session.to_owned());
+        b.ui().set_open(true);
+    });
+}
+
 fn attach() {
-    let Some((png, annotating)) = with_board(|b| {
+    let Some((png, annotating, pane)) = with_board(|b| {
         let canvas = b.render();
         let mut out = std::io::Cursor::new(Vec::new());
         let png = canvas
@@ -227,13 +239,34 @@ fn attach() {
             .ok()
             .map(|()| out.into_inner());
         let annotating = b.annotating.take();
+        let pane = b.pane.take();
         b.ui().set_open(false);
         b.reset();
-        png.map(|p| (p, annotating))
+        png.map(|p| (p, annotating, pane))
     })
     .flatten() else {
         return;
     };
+    // 修复：额外聊天也有白板；画好的图附到那个聊天组件的下一条消息，而不是主聊天的输入框。
+    if let Some(session) = pane {
+        if let Some(dir) = super::attachments_dir() {
+            let path = dir.join(format!("whiteboard-{}.png", uuid::Uuid::new_v4().simple()));
+            std::thread::spawn(move || {
+                let result =
+                    std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, &png));
+                let _ = slint::invoke_from_event_loop(move || match result {
+                    Ok(()) => crate::grid_layout::attach_to_pane(&session, path),
+                    Err(error) => {
+                        with_board(|b| {
+                            b.window
+                                .set_error_text(SharedString::from(error.to_string()));
+                        });
+                    }
+                });
+            });
+        }
+        return;
+    }
     // 修复：按文件路径而不是下标移除原图片附件；白板打开期间用户可能已删除其他附件，下标会错位。
     if let Some(original) = &annotating {
         super::remove_image_chip(original);
@@ -265,6 +298,7 @@ pub fn install(window: &AppWindow) {
                 live: None,
                 background: None,
                 annotating: None,
+                pane: None,
             });
         }
     });

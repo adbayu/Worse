@@ -4,7 +4,10 @@ use super::{mpsc, with_state, Duration, Event};
 fn apply(events: Vec<Event>) {
     with_state(|state| {
         for event in events {
-            state.apply(event);
+            // Events of a session shown in an extra chat widget go to that widget (`bridge/panes.rs`).
+            if let Some(event) = state.route_pane(event) {
+                state.apply(event);
+            }
         }
     });
 }

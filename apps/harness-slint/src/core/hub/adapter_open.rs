@@ -4,9 +4,71 @@ use super::{
     PermissionRequestView, ToolStatus, TurnMap, View,
 };
 
+/// Messages and characters a peek keeps (the widget shows the end of the conversation).
+const PEEK_TURNS: usize = 4;
+const PEEK_CHARS: usize = 1200;
+
+/// The last `max` characters of `text`, trimmed.
+fn tail(text: &str, max: usize) -> String {
+    let text = text.trim();
+    let skip = text.chars().count().saturating_sub(max);
+    let cut: String = text.chars().skip(skip).collect();
+    if skip > 0 {
+        format!("…{cut}")
+    } else {
+        cut
+    }
+}
+
 impl Adapter {
-    #[allow(clippy::too_many_lines)]
+    /// A snapshot of a session that is not open, without changing what the chat shows.
+    pub(super) async fn peek(&mut self, session: &str) {
+        let Ok(detail) = self.core.open_session(api::SessionId::new(session)).await else {
+            return;
+        };
+        let start = detail.turns.len().saturating_sub(PEEK_TURNS);
+        let mut lines = Vec::new();
+        for turn in detail.turns.iter().skip(start) {
+            if !turn.user_text.trim().is_empty() {
+                lines.push((true, tail(&turn.user_text, PEEK_CHARS / 3)));
+            }
+            if !turn.assistant_text.trim().is_empty() {
+                lines.push((false, tail(&turn.assistant_text, PEEK_CHARS)));
+            }
+        }
+        let running = detail
+            .turns
+            .iter()
+            .any(|t| t.status == api::TurnStatus::Running);
+        self.emit(Event::Peek(crate::core::Peek {
+            session: session.to_owned(),
+            title: detail.summary.title.clone(),
+            agent: detail.summary.active_agent.0.clone(),
+            running,
+            lines,
+        }));
+    }
+
+    /// Opens `session` as the main chat session (`OpenSession` / `OpenSessionAll` / create).
     pub(super) async fn open(&mut self, session: &str, all: bool) {
+        self.open_view(session, all, true).await;
+    }
+
+    /// Opens `session` as an extra live pane: same snapshot and `Event::SessionOpened` as `open`, but the main
+    /// session, the panels and the fleet's open session stay as they are.
+    pub(super) async fn open_pane(&mut self, session: &str) {
+        self.open_view(session, false, false).await;
+    }
+
+    /// Drops the pane view of `session` (no-op when it is the main session).
+    pub(super) fn close_pane(&mut self, session: &str) {
+        if self.views.close_pane(session) {
+            self.permissions.retain(|_, p| p.session != session);
+        }
+    }
+
+    #[allow(clippy::too_many_lines)]
+    async fn open_view(&mut self, session: &str, all: bool, main: bool) {
         let detail = match self.core.open_session(api::SessionId::new(session)).await {
             Ok(detail) => detail,
             Err(error) => {
@@ -14,9 +76,13 @@ impl Adapter {
                 return;
             }
         };
-        self.permissions.clear();
-        // The chat now shows this session: the Diff panel's "Turn changes" follows it.
-        crate::panels::session_opened(detail.summary.id.clone());
+        // 本会话的待决权限会从快照重新登记（新编号），旧编号作废。
+        let opened = detail.summary.id.0.clone();
+        self.permissions.retain(|_, p| p.session != opened);
+        if main {
+            // The chat now shows this session: the Diff panel's "Turn changes" follows it.
+            crate::panels::session_opened(detail.summary.id.clone());
+        }
         let mut view = View::new(detail.summary.id.clone());
         view.since = detail.event_seq;
         view.last_failed = detail
@@ -116,10 +182,12 @@ impl Adapter {
             .rev()
             .find(|t| !detail.queue.contains(&t.id) && !t.user_text.is_empty())
             .map_or("", |t| t.user_text.as_str());
-        self.fleet.set_open(&id, &detail.subagents, prompt);
-        self.fleet.set_running(&id, running);
-        if let Some(fleet) = self.fleet.changed() {
-            self.emit(Event::Fleet(fleet));
+        if main {
+            self.fleet.set_open(&id, &detail.subagents, prompt);
+            self.fleet.set_running(&id, running);
+            if let Some(fleet) = self.fleet.changed() {
+                self.emit(Event::Fleet(fleet));
+            }
         }
         self.emit(Event::Subagents {
             session: id.clone(),
@@ -147,16 +215,22 @@ impl Adapter {
         if let Some(usage) = detail.context_usage {
             self.emit(Event::Usage { session: id, usage });
         }
-        self.view = Some(view);
+        if main {
+            if let Some(dropped) = self.views.insert_main(view) {
+                self.permissions.retain(|_, p| p.session != dropped);
+            }
+        } else {
+            self.views.insert_pane(view);
+        }
         for request in detail.pending_permissions {
-            self.permission_requested(request);
+            self.permission_requested(&opened, request);
         }
         self.session_options(detail.summary.id.as_str(), false)
             .await;
     }
 
-    pub(super) fn permission_requested(&mut self, request: PermissionRequestView) {
-        let Some(view) = self.view.as_mut() else {
+    pub(super) fn permission_requested(&mut self, session: &str, request: PermissionRequestView) {
+        let Some(view) = self.views.get_mut(session) else {
             return;
         };
         let session = view.id.0.clone();
@@ -216,6 +290,7 @@ impl Adapter {
                 request_id: request.request_id,
                 options: request.options,
                 tool_call_id: tool_id,
+                session,
             },
         );
     }

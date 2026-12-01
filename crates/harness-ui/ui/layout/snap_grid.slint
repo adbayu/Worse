@@ -1,0 +1,126 @@
+// Snap layouts: thumbnails of the window arrangements (`Look.arrangement`), like the Windows snap flyout.
+// Used in the top bar's layout popup and in Settings › Appearance › Layout. Picking one saves it.
+import { Theme } from "../theme/tokens.slint";
+import { Look } from "../theme/look.slint";
+import { SettingsUi } from "../settings/globals.slint";
+
+// One column of a thumbnail: start and width as fractions of the thumbnail, and what it holds.
+struct SnapCell {
+    x: float,
+    w: float,
+    // "sessions" | "chat" | "editor" | "panel"
+    kind: string,
+}
+
+struct SnapPreset {
+    id: string,
+    label: string,
+    cells: [SnapCell],
+}
+
+component Thumb inherits Rectangle {
+    in property <SnapPreset> preset;
+    in property <length> thumb-w;
+    callback picked();
+    property <bool> selected: Look.arrangement == root.preset.id;
+    width: root.thumb-w + 8px;
+    height: root.thumb-w * 0.62 + 8px;
+    border-radius: Theme.radius-md + 2px;
+    background: ta.has-hover ? Theme.hover : transparent;
+    border-width: root.selected ? 1.5px : 0px;
+    border-color: Theme.accent-fg;
+    accessible-role: button;
+    accessible-label: root.preset.label;
+    accessible-action-default => {
+        root.picked();
+    }
+    for c in root.preset.cells: Rectangle {
+        x: 4px + 1.5px + c.x * (root.thumb-w - 3px);
+        y: 4px;
+        width: c.w * (root.thumb-w - 3px) - 3px;
+        height: root.height - 8px;
+        border-radius: 3px;
+        border-width: 1px;
+        border-color: ta.has-hover || root.selected ? Theme.border-hover : Theme.border;
+        background: c.kind == "sessions" ? Theme.accent-fg.with-alpha(ta.has-hover || root.selected ? 0.32 : 0.18)
+            : c.kind == "editor" ? Theme.foreground.with-alpha(ta.has-hover || root.selected ? 0.16 : 0.09)
+            : c.kind == "panel" ? Theme.foreground.with-alpha(0.05)
+            : Theme.foreground.with-alpha(ta.has-hover || root.selected ? 0.26 : 0.15);
+        // Editor columns get a few "code lines"; chat columns a prompt bar at the bottom.
+        if c.kind == "editor": VerticalLayout {
+            padding: 4px;
+            spacing: 2px;
+            alignment: start;
+            for f in [0.7, 0.5, 0.85, 0.4]: Rectangle {
+                width: (parent.width - 8px) * f;
+                height: 1.5px;
+                background: Theme.foreground.with-alpha(0.35);
+            }
+        }
+        if c.kind == "chat": Rectangle {
+            x: 3px;
+            y: parent.height - self.height - 3px;
+            width: parent.width - 6px;
+            height: 4px;
+            border-radius: 2px;
+            background: Theme.foreground.with-alpha(0.35);
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.picked();
+        }
+    }
+}
+
+export component SnapGrid inherits VerticalLayout {
+    in property <length> thumb-w: 64px;
+    // Thumbnails per row.
+    in property <int> per-row: 3;
+    // The selected layout's name under the grid.
+    in property <bool> captions: true;
+    callback picked(string);
+    property <[SnapPreset]> presets: [
+        { id: "classic", label: @tr("Classic: sessions, chat, panel"), cells: [{ x: 0, w: 0.22, kind: "sessions" }, { x: 0.22, w: 0.53, kind: "chat" }, { x: 0.75, w: 0.25, kind: "panel" }] },
+        { id: "mirror", label: @tr("Sessions on the right"), cells: [{ x: 0, w: 0.55, kind: "chat" }, { x: 0.55, w: 0.23, kind: "panel" }, { x: 0.78, w: 0.22, kind: "sessions" }] },
+        { id: "focus", label: @tr("Chat only, sessions in a drawer"), cells: [{ x: 0, w: 1, kind: "chat" }] },
+        { id: "ide", label: @tr("Live code, chat on the right"), cells: [{ x: 0, w: 0.2, kind: "sessions" }, { x: 0.2, w: 0.5, kind: "editor" }, { x: 0.7, w: 0.3, kind: "chat" }] },
+        { id: "studio", label: @tr("Chat and live code side by side"), cells: [{ x: 0, w: 0.2, kind: "sessions" }, { x: 0.2, w: 0.4, kind: "chat" }, { x: 0.6, w: 0.4, kind: "editor" }] },
+        { id: "code", label: @tr("Code focus, sessions in a drawer"), cells: [{ x: 0, w: 0.64, kind: "editor" }, { x: 0.64, w: 0.36, kind: "chat" }] },
+        { id: "grid", label: @tr("Your grid: drag widgets by their header"), cells: [{ x: 0, w: 0.17, kind: "sessions" }, { x: 0.17, w: 0.5, kind: "editor" }, { x: 0.67, w: 0.33, kind: "chat" }] },
+    ];
+    property <length> cell-w: root.thumb-w + 8px;
+    property <length> cell-h: root.thumb-w * 0.62 + 8px;
+    property <int> rows: ceil(root.presets.length / root.per-row);
+    spacing: 6px;
+    Rectangle {
+        width: root.per-row * (root.cell-w + 4px) - 4px;
+        height: root.rows * (root.cell-h + 4px) - 4px;
+        for p[i] in root.presets: Thumb {
+            x: mod(i, root.per-row) * (root.cell-w + 4px);
+            y: floor(i / root.per-row) * (root.cell-h + 4px);
+            preset: p;
+            thumb-w: root.thumb-w;
+            picked => {
+                Look.arrangement = p.id;
+                SettingsUi.set-string("appearance.arrangement", p.id);
+                root.picked(p.id);
+            }
+        }
+    }
+    if root.captions: Text {
+        text: Look.arrangement == "mirror" ? root.presets[1].label
+            : Look.arrangement == "focus" ? root.presets[2].label
+            : Look.arrangement == "ide" ? root.presets[3].label
+            : Look.arrangement == "studio" ? root.presets[4].label
+            : Look.arrangement == "code" ? root.presets[5].label
+            : Look.arrangement == "grid" ? root.presets[6].label
+            : root.presets[0].label;
+        font-size: Theme.ui-sm;
+        color: Theme.muted;
+        overflow: elide;
+        accessible-role: none;
+    }
+}
+

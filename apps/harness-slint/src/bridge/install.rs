@@ -33,6 +33,9 @@ pub fn install(
     let queue = Rc::new(VecModel::default());
     window.set_sessions(ModelRc::from(sessions.clone()));
     window.set_agents(ModelRc::from(agents.clone()));
+    // 额外聊天的 agent 选择用同一个列表。
+    slint::ComponentHandle::global::<crate::ui::GridUi>(window)
+        .set_agents(ModelRc::from(agents.clone()));
     window.set_fallback(ModelRc::from(fallback.clone()));
     let view: Rc<ChatView> = Rc::new(FilterModel::new(
         chat.clone(),
@@ -120,6 +123,7 @@ pub fn install(
     work::wire(window);
     super::draft::wire(window);
     with_state(|s| s.load_groups());
+    super::api::flush_early();
 }
 
 #[allow(clippy::too_many_lines)]
@@ -231,12 +235,18 @@ fn wire_callbacks(window: &AppWindow) {
             }
         });
     });
-    window.on_toggle_file(|index| {
+    let weak = window.as_weak();
+    window.on_toggle_file(move |index| {
+        let mut opened = None;
         with_state(|s| {
             if let Ok(index) = usize::try_from(index) {
-                s.toggle_file(index);
+                opened = s.toggle_file(index);
             }
         });
+        // A file: shown in Live once the state borrow has ended.
+        if let (Some(path), Some(window)) = (opened, weak.upgrade()) {
+            crate::live::open_file(&window, &path);
+        }
     });
     window.on_open_link(|url| crate::chat::open_link(&url));
 }

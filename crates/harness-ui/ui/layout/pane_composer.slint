@@ -1,0 +1,387 @@
+// Prompt box of an extra chat widget (grid): a copy of the main composer (`chat/composer.slint` +
+// `chat/composer_parts.slint` ComposerToolbar) that reads the widget's `PeekView` instead of the `ChatUi` / `DockUi`
+// globals and sends to its own session. Rust: `grid_layout/chats.rs` (send, steer), `grid_layout/attach.rs` (files),
+// `bridge/panes/options.rs` (pickers).
+// 修复：额外聊天的输入框和主聊天不一样（没有模式 / 努力程度、Steer、深度研究等）；现在按主聊天的输入框 1:1 复制。
+import { GridUi, PeekView } from "grid_ui.slint";
+import { PanePickerBar } from "pane_pickers.slint";
+import { FileStrip, ModeChip, PanePlusMenu } from "pane_composer_parts.slint";
+import { AgentTint } from "../models.slint";
+import { AgentLogo, AgentMark } from "../components/agent_logo.slint";
+import { Button, Icon, IconButton, Icons, IconsFill, Tag } from "../components/controls.slint";
+import { ChatUi } from "../chat/globals.slint";
+import { RoundButton } from "../components/round_button.slint";
+import { UsageRing } from "../components/usage_ring.slint";
+import { DockUi } from "../chat/dock_ui.slint";
+import { SettingsUi } from "../settings/globals.slint";
+import { Frost } from "../theme/backdrop.slint";
+import { Look } from "../theme/look.slint";
+import { Theme } from "../theme/tokens.slint";
+
+export component PaneComposer inherits VerticalLayout {
+    in property <PeekView> view;
+    // Agent picker shown above the composer (toggled by the agent chip).
+    in-out property <bool> agent-open;
+    // Open picker menu ("" | "mode" | "model" | "effort" | "options"), its anchor and the footer level.
+    in-out property <string> picker-open;
+    in-out property <length> anchor;
+    in-out property <string> picker-layout;
+    // A message went out (the transcript sticks to the bottom again).
+    callback sent();
+    // The draft (the dock fills it when a queued message is edited) and that message's id ("" = a new message).
+    in-out property <string> draft;
+    in-out property <string> editing-id;
+    // The "/" / "@" popup belongs to this prompt box.
+    property <bool> mention: ChatUi.mention-open && ChatUi.mention-pane == root.view.session;
+    property <bool> ready: root.draft != "" || root.view.files.length > 0;
+    property <bool> glassy: Look.composer-style == "glass";
+    spacing: 6px;
+    function send() {
+        // 修复：额外聊天的队列消息不能编辑；编辑中按发送时替换队列里的文本（和主聊天一样走 EditQueued）。
+        if root.editing-id != "" && root.draft != "" {
+            let id = root.editing-id;
+            root.editing-id = "";
+            if GridUi.pane-queue-edit(root.view.session, id, root.draft) {
+                root.draft = "";
+                root.sent();
+                return;
+            }
+        }
+        if root.ready {
+            GridUi.send-to(root.view.session, root.draft);
+            root.draft = "";
+            root.sent();
+        }
+    }
+    function steer() {
+        GridUi.pane-steer(root.view.session, root.draft);
+        root.draft = "";
+        root.sent();
+    }
+    function insert(text: string) {
+        root.draft = root.draft == "" ? text : root.draft + " " + text;
+        ChatUi.pane-draft-edited(root.view.session, root.draft);
+        input.focus();
+    }
+    pill := Rectangle {
+        border-radius: Look.box-radius;
+        background: root.glassy ? (Theme.dark ? #ffffff10 : #ffffffa6) : Theme.composer;
+        border-width: 1px;
+        border-color: root.glassy ? Theme.glass-rim : Theme.composer-border;
+        drop-shadow-blur: 18px;
+        drop-shadow-offset-y: 6px;
+        drop-shadow-color: Theme.shadow-composer-color.with-alpha(0.25);
+        if root.glassy && Look.has-wallpaper: Frost {
+            radius: pill.border-radius;
+            veil: 0.24;
+        }
+        Rectangle {
+            border-radius: parent.border-radius;
+            inner-shadow-blur: Theme.glass-inner-blur;
+            inner-shadow-offset-y: 1px;
+            inner-shadow-color: Theme.glass-inner.with-alpha(input.has-focus ? 0.16 : 0.08);
+            border-width: 1px;
+            border-color: input.has-focus ? Theme.input-border-focused : transparent;
+            animate border-color, inner-shadow-color { duration: Theme.dur-move; easing: ease-out-quint; }
+            accessible-role: none;
+        }
+        VerticalLayout {
+            padding: 10px;
+            spacing: 6px;
+            if root.view.files.length > 0: FileStrip {
+                view: root.view;
+            }
+            HorizontalLayout {
+                padding-left: 4px;
+                padding-right: 4px;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: clamp(input.preferred-height, 22px, 180px) + 12px;
+                    clip: true;
+                    FocusScope {
+                        y: 6px;
+                        height: parent.height - 12px;
+                        capture-key-pressed(event) => {
+                            if event.modifiers.control && !event.modifiers.alt && (event.text == "u" || event.text == "U") {
+                                GridUi.pane-attach(root.view.session);
+                                return accept;
+                            }
+                            // 修复：额外聊天里 / 和 @ 没有建议列表；弹出列表打开时方向键、Enter/Tab 与 Esc 由它处理。
+                            if root.mention {
+                                if event.text == Key.DownArrow {
+                                    ChatUi.mention-index = Math.mod(ChatUi.mention-index + 1, max(1, ChatUi.mention-rows.length));
+                                    return accept;
+                                }
+                                if event.text == Key.UpArrow {
+                                    ChatUi.mention-index = Math.mod(ChatUi.mention-index - 1 + max(1, ChatUi.mention-rows.length), max(1, ChatUi.mention-rows.length));
+                                    return accept;
+                                }
+                                if (event.text == Key.Return || event.text == Key.Tab) && ChatUi.mention-rows.length > 0 {
+                                    root.draft = ChatUi.pane-mention-pick(root.view.session, ChatUi.mention-index);
+                                    return accept;
+                                }
+                                if event.text == Key.Escape {
+                                    ChatUi.mention-open = false;
+                                    return accept;
+                                }
+                            }
+                            if (event.text == "v" || event.text == "V") && (event.modifiers.control || event.modifiers.meta) && !event.modifiers.alt {
+                                if GridUi.pane-paste(root.view.session) {
+                                    return accept;
+                                }
+                            }
+                            if event.text == Key.Return && !event.modifiers.shift {
+                                if SettingsUi.get-string("general.composerSend", SettingsUi.rev) == "modEnter" && !event.modifiers.control && !event.modifiers.meta {
+                                    return reject;
+                                }
+                                root.send();
+                                return accept;
+                            }
+                            reject
+                        }
+                        input-flick := Flickable {
+                            interactive: false;
+                            content-width: self.width;
+                            content-height: max(self.height, input.preferred-height);
+                            input := TextInput {
+                                width: input-flick.width;
+                                height: max(input-flick.height, self.preferred-height);
+                                text <=> root.draft;
+                                single-line: false;
+                                wrap: word-wrap;
+                                font-size: Theme.ui-caption;
+                                color: Theme.foreground;
+                                selection-background-color: Theme.selected;
+                                accessible-label: @tr("Message");
+                                edited => {
+                                    ChatUi.pane-draft-edited(root.view.session, self.text);
+                                }
+                                cursor-position-changed(p) => {
+                                    if p.y + input-flick.content-y < 0 {
+                                        input-flick.content-y = -p.y;
+                                    } else if p.y + self.font-size * 1.5 + input-flick.content-y > input-flick.height {
+                                        input-flick.content-y = min(0px, input-flick.height - p.y - self.font-size * 1.5);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if root.draft == "": Text {
+                        x: 0;
+                        y: 6px;
+                        text: root.view.running ? @tr("Queue a follow-up, or Steer to run it next") : @tr("Ask anything, @ to mention, / for actions");
+                        color: Theme.icon-subtlest;
+                        font-size: Theme.ui-caption;
+                        overflow: elide;
+                        accessible-role: none;
+                    }
+                }
+            }
+            // Toolbar (ComposerToolbar of the main composer).
+            HorizontalLayout {
+                height: 34px;
+                spacing: 2px;
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: 28px;
+                    height: 28px;
+                    border-radius: Theme.radius-md;
+                    background: pta.has-hover ? Theme.border-hover : Theme.border-hover.with-alpha(0);
+                    transform-scale: pta.pressed ? 0.9 : 1;
+                    animate background { duration: Theme.dur-hover; easing: ease-out-quint; }
+                    animate transform-scale { duration: Theme.dur-press; easing: ease-out-quint; }
+                    accessible-role: button;
+                    accessible-label: @tr("Add");
+                    accessible-action-default => {
+                        plus-menu.show();
+                    }
+                    Icon {
+                        source: Icons.plus;
+                        size: Theme.icon-sm;
+                        tint: pta.has-hover ? Theme.accent-fg : Theme.icon;
+                    }
+                    pta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            plus-menu.show();
+                        }
+                    }
+                }
+                Rectangle {
+                    width: 4px;
+                }
+                if root.view.dock.research: ModeChip {
+                    y: (parent.height - self.height) / 2;
+                    label: "Deep research";
+                    icon: Icons.globe;
+                    clicked => {
+                        GridUi.pane-pick(root.view.session, "mode", "harness:research");
+                    }
+                }
+                if root.view.dock.research: Rectangle {
+                    width: 4px;
+                }
+                if root.view.dock.prd: ModeChip {
+                    y: (parent.height - self.height) / 2;
+                    label: "PRD mode";
+                    icon: Icons.list-todo;
+                    clicked => {
+                        GridUi.pane-pick(root.view.session, "mode", "harness:prd");
+                    }
+                }
+                if root.view.dock.prd: Rectangle {
+                    width: 4px;
+                }
+                // Agent picker chip: agent-colour dot + name + chevron.
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: 28px;
+                    width: agent-chip.preferred-width;
+                    border-radius: Theme.radius-md;
+                    background: agta.has-hover ? Theme.border-hover : Theme.border-hover.with-alpha(0);
+                    animate background { duration: Theme.dur-hover; easing: ease-out-quint; }
+                    accessible-role: button;
+                    accessible-label: @tr("Agent: {0}", root.view.agent);
+                    agent-chip := HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 8px;
+                        spacing: 7px;
+                        if AgentLogo.key(root.view.agent) != "": AgentMark {
+                            y: (parent.height - self.height) / 2;
+                            name: root.view.agent;
+                            size: 16px;
+                        }
+                        if AgentLogo.key(root.view.agent) == "": Rectangle {
+                            y: (parent.height - self.height) / 2;
+                            width: 7px;
+                            height: 7px;
+                            border-radius: 3.5px;
+                            background: AgentTint.of(root.view.agent);
+                        }
+                        Text {
+                            text: root.view.agent == "" ? @tr("Agent") : root.view.agent;
+                            font-size: Theme.ui-caption;
+                            font-weight: Theme.weight-medium;
+                            color: Theme.foreground;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            accessible-role: none;
+                        }
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            source: Icons.chevron-down;
+                            size: 12px;
+                            tint: Theme.icon-subtle;
+                        }
+                    }
+                    agta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            DockUi.anchor-x = parent.absolute-position.x;
+                            root.agent-open = !root.agent-open;
+                            root.picker-open = "";
+                        }
+                    }
+                }
+                Rectangle {
+                    width: 4px;
+                }
+                PanePickerBar {
+                    horizontal-stretch: 1;
+                    dock: root.view.dock;
+                    open <=> root.picker-open;
+                    anchor <=> root.anchor;
+                    layout <=> root.picker-layout;
+                }
+                if root.view.queued > 0 && root.editing-id == "": Tag {
+                    y: (parent.height - self.height) / 2;
+                    text: @tr("{0} queued", root.view.queued);
+                    tone: "progress";
+                }
+                if root.editing-id != "": HorizontalLayout {
+                    spacing: 2px;
+                    Tag {
+                        y: (parent.height - self.height) / 2;
+                        text: @tr("Editing queued message");
+                        tone: "progress";
+                    }
+                    IconButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: Icons.x;
+                        label: @tr("Cancel editing");
+                        size: 20px;
+                        icon-size: 12px;
+                        clicked => {
+                            root.editing-id = "";
+                            root.draft = "";
+                        }
+                    }
+                }
+                UsageRing {
+                    y: (parent.height - self.height) / 2;
+                    agents: GridUi.agents;
+                    // This widget's own session and agent, not the main chat's.
+                    pane: true;
+                    known: root.view.usage.known;
+                    used-ratio: root.view.usage.ratio;
+                    used-text: root.view.usage.text;
+                    plan-active: root.view.usage.plan-active;
+                    plan-current: root.view.usage.plan-current;
+                    pane-compact => {
+                        if !root.view.running {
+                            GridUi.send-to(root.view.session, "/compact");
+                        }
+                    }
+                }
+                Rectangle {
+                    width: 4px;
+                }
+                if root.view.running && root.editing-id == "" && root.ready: Button {
+                    y: (parent.height - self.height) / 2;
+                    variant: "secondary";
+                    size: "sm";
+                    text: @tr("Steer");
+                    has-icon: true;
+                    icon: Icons.corner-down-left;
+                    label: @tr("Steer: run right after the current turn");
+                    clicked => {
+                        root.steer();
+                    }
+                }
+                if root.view.running: RoundButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: IconsFill.stop;
+                    label: @tr("Stop");
+                    filled: false;
+                    pulse: true;
+                    clicked => {
+                        GridUi.pane-stop(root.view.session);
+                    }
+                }
+                if !root.view.running || root.ready: RoundButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: IconsFill.send;
+                    label: @tr("Send");
+                    enabled: root.ready;
+                    clicked => {
+                        root.send();
+                    }
+                }
+            }
+        }
+    }
+    plus-menu := PanePlusMenu {
+        x: 0;
+        y: -self.height - 6px;
+        width: 300px;
+        view: root.view;
+        insert(text) => {
+            root.insert(text);
+        }
+        start(text) => {
+            root.draft = text;
+            ChatUi.pane-draft-edited(root.view.session, root.draft);
+            input.focus();
+        }
+    }
+}

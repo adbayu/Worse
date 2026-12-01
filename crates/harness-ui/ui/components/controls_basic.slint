@@ -72,19 +72,37 @@ export component Glass inherits Rectangle {
     in property <length> radius: Theme.radius-xl;
     in property <bool> shadow: true;
     in property <bool> highlight: true;
-    background: root.level == "strong" ? Theme.glass-strong : root.level == "deep" ? Theme.glass-deep : root.level == "card" ? Theme.card : Theme.glass;
+    // "glass" | "solid" (opaque, no frost) | "clear" (no fill, rim or shadow). Settings › Appearance › Layout.
+    in property <string> finish: "glass";
+    // "pane" = same fill and frost as a grid widget frame (Theme.panel / glass-strong).
+    // Optional colour wash (`tinted`): mixed into a solid fill, a light veil over glass.
+    in property <color> tint: transparent;
+    in property <bool> tinted: false;
+    property <bool> glassy: root.finish == "glass";
+    property <color> base: root.level == "strong" ? Theme.glass-strong : root.level == "deep" ? Theme.glass-deep : root.level == "card" ? Theme.card : Theme.glass;
+    background: root.finish == "clear" ? transparent : root.finish == "pane" ? (Look.pane-style == "solid" ? Theme.glass-strong : Theme.panel) : root.finish == "solid" ? (root.tinted ? Theme.glass-strong.mix(root.tint, 0.82) : Theme.glass-strong) : root.base;
     border-radius: root.radius;
-    border-width: 1px;
-    border-color: root.level == "card" ? Theme.card-border : Theme.glass-rim;
-    drop-shadow-blur: root.shadow ? Theme.glass-shadow-blur : 0px;
-    drop-shadow-offset-y: root.shadow ? Theme.glass-shadow-y : 0px;
-    drop-shadow-color: root.shadow ? Theme.glass-shadow : transparent;
+    border-width: root.finish == "clear" ? 0px : 1px;
+    border-color: root.level == "card" ? Theme.card-border : root.finish == "solid" ? Theme.border : Theme.glass-rim;
+    drop-shadow-blur: root.shadow && root.finish != "clear" ? Theme.glass-shadow-blur : 0px;
+    drop-shadow-offset-y: root.shadow && root.finish != "clear" ? Theme.glass-shadow-y : 0px;
+    drop-shadow-color: root.shadow && root.finish != "clear" ? Theme.glass-shadow : transparent;
     // Over a wallpaper the pane shows a frosted copy of it instead of its flat fill.
-    if Look.has-wallpaper && root.level != "card": Frost {
+    if Look.has-wallpaper && root.level != "card" && root.glassy: Frost {
         radius: root.radius;
         veil: root.level == "strong" ? 0.3 : 0.18;
     }
-    if root.highlight: Rectangle {
+    // 修复：网格卡片几乎全透明（Theme.panel 4% 白），壁纸的亮部直接透出来，卡片上半截发亮、像有一道缝；
+    // 和网格框一样加磨砂层（模糊的壁纸 + 遮罩）。
+    if Look.has-wallpaper && root.finish == "pane" && Look.pane-style != "solid": Frost {
+        radius: root.radius;
+    }
+    if root.tinted && root.finish != "solid": Rectangle {
+        border-radius: root.radius;
+        background: root.tint.with-alpha(root.glassy ? 0.12 : 0.08);
+        accessible-role: none;
+    }
+    if root.highlight && root.glassy: Rectangle {
         border-radius: root.radius;
         inner-shadow-blur: Theme.glass-inner-blur;
         inner-shadow-offset-y: 1px;

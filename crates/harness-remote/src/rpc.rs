@@ -10,8 +10,12 @@ use harness_core_api::{
     SessionId, TurnId,
 };
 use serde::de::DeserializeOwned;
-use serde::Deserialize;
 use serde_json::{json, Value};
+
+use params::{
+    AgentChange, ConfigChange, MachineChange, ModeChange, ModelChange, Permission, Pinned, Rename,
+    SessionOnly, TurnRef,
+};
 
 /// The only methods a remote client may call (contract §"RPC allowlist").
 pub(crate) const ALLOWED: &[&str] = &[
@@ -40,6 +44,8 @@ pub(crate) const ALLOWED: &[&str] = &[
     "set_setting",
     "usage_stats",
     "list_pulls",
+    "get_machine",
+    "set_machine",
 ];
 
 /// Methods answered by the desktop's [`crate::SettingsView`] instead of the hub.
@@ -129,6 +135,14 @@ pub(crate) async fn call(
             out(core.usage_stats(days).await)
         }
         "list_pulls" => out(core.list_pulls().await),
+        // 修复：手机端的模式菜单只有 agent 自带的模式，没有桌面端的 Machine（完全权限）开关。
+        "get_machine" => out(core.machine(session(params)?).await),
+        "set_machine" => {
+            let request: MachineChange = strict(params)?;
+            out(core
+                .set_machine(SessionId::from(request.session_id.as_str()), request.on)
+                .await)
+        }
         "stop" => out(core.stop(session(params)?).await),
         "cancel_queued" => {
             let (session, turn) = turn(params)?;
@@ -295,89 +309,8 @@ pub(crate) fn not_allowed(method: &str) -> Value {
     json!({ "ok": false, "error": format!("method not allowed: {method}") })
 }
 
-/// Parameters of the scalar-signature methods. Every field also accepts its `snake_case` spelling, so
-/// a client may send either `sessionId` (matching the serde convention of the API types) or
-/// `session_id`.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SessionOnly {
-    #[serde(alias = "session_id")]
-    session_id: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct TurnRef {
-    #[serde(alias = "session_id")]
-    session_id: String,
-    #[serde(alias = "turn_id")]
-    turn_id: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Permission {
-    #[serde(alias = "session_id")]
-    session_id: String,
-    #[serde(rename = "requestId", alias = "request_id")]
-    request: String,
-    #[serde(rename = "optionId", alias = "option_id")]
-    option: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct AgentChange {
-    #[serde(alias = "session_id")]
-    session_id: String,
-    agent: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ModeChange {
-    #[serde(alias = "session_id")]
-    session_id: String,
-    #[serde(alias = "mode_id")]
-    mode_id: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ConfigChange {
-    #[serde(alias = "session_id")]
-    session_id: String,
-    #[serde(alias = "config_id")]
-    config_id: String,
-    value: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ModelChange {
-    #[serde(alias = "session_id")]
-    session_id: String,
-    #[serde(alias = "model_id")]
-    model_id: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Rename {
-    #[serde(alias = "session_id")]
-    session_id: String,
-    title: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Pinned {
-    #[serde(alias = "session_ids")]
-    session_ids: Vec<String>,
-    pinned: bool,
-}
-
 mod create;
+mod params;
 
 #[cfg(test)]
 mod tests;

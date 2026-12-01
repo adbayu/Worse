@@ -25,8 +25,14 @@ impl ChatState {
         let query = &token[1..];
         self.mention_start = token_start;
         let mut rows: Vec<(i32, usize, PaletteRow, Target)> = Vec::new();
+        // The popup's own session: the extra chat widget typing, else the main chat's.
+        let own = self.mention_pane.clone().or_else(|| self.active.clone());
         if trigger == "/" {
             for (name, action) in SLASH {
+                // 额外聊天里只列出不依赖主聊天的命令（查找 / 导出作用于主聊天的记录）。
+                if self.mention_pane.is_some() && super::pane_mention::main_only(action) {
+                    continue;
+                }
                 if let Some(score) = fuzzy::score(query, name) {
                     let order = rows.len();
                     rows.push((
@@ -65,7 +71,7 @@ impl ChatState {
             }
         } else {
             for (id, title) in &self.sessions {
-                if self.active.as_deref() == Some(id.as_str()) {
+                if own.as_deref() == Some(id.as_str()) {
                     continue;
                 }
                 let shown = if title.is_empty() { id } else { title };

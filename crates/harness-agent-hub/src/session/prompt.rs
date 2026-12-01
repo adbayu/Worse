@@ -38,33 +38,52 @@ impl SessionActor {
                 .collect()
         };
         let mut notes_pushed = false;
+        let budget = self.history_budget().await;
+        // 修复（issue #4）：记录每个注入块的大小，方便核对每轮被重读的上下文从哪来。
+        let mut sizes: Vec<(&str, usize)> = Vec::new();
+        let mut push = |blocks: &mut Vec<Value>, name: &'static str, text: &str| {
+            sizes.push((name, text.len()));
+            blocks.push(text_block(text));
+        };
         if fresh {
-            blocks.push(text_block(&self.about_block().await));
-            blocks.push(text_block(&self.memory_block().await));
+            push(&mut blocks, "about", &self.about_block().await);
+            push(&mut blocks, "memory", &self.memory_block().await);
             if let Some(recall) = self.recall_block(&turn.user_text).await {
-                blocks.push(text_block(&recall));
+                push(&mut blocks, "recall", &recall);
             }
             if let Some(graph) = self.graph_block().await {
-                blocks.push(text_block(&graph));
+                push(&mut blocks, "graph", &graph);
             }
             if let Some(map) = self.map_block().await {
-                blocks.push(text_block(&map));
+                push(&mut blocks, "map", &map);
             }
             if let Some(notes) = self.notes_block().await {
-                blocks.push(text_block(&notes));
+                push(&mut blocks, "notes", &notes);
                 notes_pushed = true;
             }
-            if let Some(seed) = seed_block(&earlier(&|_| true)) {
-                blocks.push(text_block(&seed));
+            if let Some(seed) = seed_block(&earlier(&|_| true), budget) {
+                push(&mut blocks, "seed", &seed);
             }
-        } else if let Some(catchup) = catchup_block(&earlier(&|t| {
-            t.seq > previous_seq && t.agent.as_ref() != Some(agent)
-        })) {
-            blocks.push(text_block(&catchup));
+        } else if let Some(catchup) = catchup_block(
+            &earlier(&|t| t.seq > previous_seq && t.agent.as_ref() != Some(agent)),
+            budget,
+        ) {
+            push(&mut blocks, "catch-up", &catchup);
             if let Some(notes) = self.notes_block().await {
-                blocks.push(text_block(&notes));
+                push(&mut blocks, "notes", &notes);
                 notes_pushed = true;
             }
+        }
+        if !sizes.is_empty() {
+            let total: usize = sizes.iter().map(|(_, n)| n).sum();
+            tracing::info!(
+                session = %self.row.id.as_str(),
+                agent = %agent.as_str(),
+                fresh,
+                total_chars = total,
+                blocks = ?sizes,
+                "injected context blocks"
+            );
         }
         let mut failed_over = false;
         for attempt in turn
@@ -104,6 +123,10 @@ impl SessionActor {
         if let Some(hint) = crate::codex_delegate::hint(&self.ctx, agent, &self.row.id).await {
             blocks.push(text_block(hint));
         }
+        // 同一项目里并行的其他顶层会话：提示协调规则并带上它们留下的消息（只进提示，不进记录）。
+        for block in crate::peers::prompt_blocks(&self.ctx, &self.row, agent, turn_id) {
+            blocks.push(text_block(&block));
+        }
         let mut user = None;
         if let Some((name, input)) = crate::hub_chat::skill_call(&turn.user_text) {
             if let Some(skill) = crate::hub_chat::harness_skills(&self.ctx)
@@ -126,6 +149,16 @@ impl SessionActor {
         }
         blocks.push(text_block(user.as_deref().unwrap_or(&turn.user_text)));
         blocks
+    }
+
+    /// Hand-over budget (Memory › Recall), read each time so a change applies to the next turn.
+    async fn history_budget(&self) -> usize {
+        let home = self.ctx.config.home.clone();
+        let chars =
+            tokio::task::spawn_blocking(move || crate::recall::Store::new(&home).config().handover)
+                .await
+                .unwrap_or(0);
+        crate::catchup::history_budget(chars)
     }
 
     pub(super) async fn memory_block(&self) -> String {

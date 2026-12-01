@@ -9,12 +9,14 @@ use tokio_util::sync::CancellationToken;
 use crate::Agent;
 
 mod images;
+mod probe;
 mod stream;
 
 use images::image_rejection;
 pub use images::{
     has_images, image_part, message_size, prune_images, strip_images, with_cache_breakpoints,
 };
+pub use probe::probe_system_role;
 use stream::Accumulator;
 
 /// No byte from the provider for this long ends the call as a transient error.
@@ -178,51 +180,6 @@ async fn send(
     Ok(Sent::Status(status, after, text))
 }
 
-/// Asks the provider whether it passes the `system` message to the model: the code word lives only in the
-/// system message, so a model that never saw it cannot repeat it. `None` when the probe itself failed.
-pub async fn probe_system_role(agent: &Agent) -> Option<bool> {
-    let provider = &agent.provider;
-    let word: String = uuid::Uuid::new_v4()
-        .simple()
-        .to_string()
-        .chars()
-        .filter(char::is_ascii_alphabetic)
-        .take(6)
-        .collect::<String>()
-        .to_ascii_uppercase();
-    let word = format!("HX{word}");
-    let mut body = json!({
-        "model": provider.model,
-        "messages": [
-            {"role": "system", "content": format!("The code word is {word}. When asked for the code word, reply with it and nothing else.")},
-            {"role": "user", "content": "What is the code word?"}
-        ],
-        "stream": false
-    });
-    // Thinking models spend part of the budget on reasoning before the answer.
-    body["max_tokens"] = json!(2048);
-    let mut request = agent
-        .http
-        .post(format!("{}/chat/completions", provider.base_url))
-        .timeout(Duration::from_secs(90))
-        .json(&body);
-    if !provider.api_key.is_empty() {
-        request = request.bearer_auth(&provider.api_key);
-    }
-    let response = request.send().await.ok()?;
-    if !response.status().is_success() {
-        return None;
-    }
-    let value: Value = response.json().await.ok()?;
-    let content = value
-        .pointer("/choices/0/message/content")
-        .and_then(Value::as_str)?;
-    if content.trim().is_empty() {
-        return None;
-    }
-    Some(content.to_ascii_uppercase().contains(&word))
-}
-
 /// `messages` without any `reasoning_content` field.
 pub fn strip_reasoning(messages: &[Value]) -> Vec<Value> {
     messages
@@ -272,6 +229,9 @@ pub async fn complete(
     let pictured = has_images(messages);
     let mut seeing = agent.vision();
     let mut sends = 0_u8;
+    // 修复：任何 HTTP 400（上游错误、请求过大……）都会永久关闭缓存断点，之后整个进程都不再命中提示缓存。
+    // 现在先只在本次请求去掉断点重试；去掉后成功了，才说明是断点被拒，才永久关闭。
+    let mut unmarked = false;
     let response = loop {
         sends += 1;
         // Two independent steps: history without `reasoning_content`, then the cache markers on top.
@@ -291,7 +251,12 @@ pub async fn complete(
             base
         };
         match send(agent, &payload, tools, token).await? {
-            Sent::Ok(response) => break response,
+            Sent::Ok(response) => {
+                if unmarked {
+                    agent.disable_cache_control();
+                }
+                break response;
+            }
             Sent::Cancelled => {
                 return Ok(Completion {
                     cancelled: true,
@@ -306,8 +271,8 @@ pub async fn complete(
             }
             Sent::Status(400, _, _) if sends < 4 && (marked || (echoing && echoed)) => {
                 if marked {
-                    agent.disable_cache_control();
                     marked = false;
+                    unmarked = true;
                 } else {
                     agent.disable_echo_reasoning();
                     echoing = false;

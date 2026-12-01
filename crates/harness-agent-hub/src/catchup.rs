@@ -2,8 +2,22 @@
 
 use std::fmt::Write as _;
 
-/// History budget in characters (~30k tokens).
+/// Largest history budget in characters (~30k tokens): the "Full" hand-over setting.
 pub const HISTORY_BUDGET_CHARS: usize = 120_000;
+/// Default history budget (~10k tokens). 修复（issue #4）：种子/补课块以前固定 120k 字符，进入上下文后每轮都要
+/// 从缓存重读一遍，Claude 额度消耗明显高于原生；默认改为 40k，可在 Memory › Recall 调整。
+pub const DEFAULT_HISTORY_CHARS: usize = 40_000;
+/// Smallest history budget the setting accepts.
+pub const MIN_HISTORY_CHARS: usize = 8_000;
+
+/// `chars` clamped to the accepted range (0 = default).
+#[must_use]
+pub fn history_budget(chars: u32) -> usize {
+    match usize::try_from(chars).unwrap_or(HISTORY_BUDGET_CHARS) {
+        0 => DEFAULT_HISTORY_CHARS,
+        n => n.clamp(MIN_HISTORY_CHARS, HISTORY_BUDGET_CHARS),
+    }
+}
 /// Per-field length of a compacted (older) turn line.
 pub const COMPACT_FIELD_CHARS: usize = 160;
 /// Output of one tool call in a failover or verbatim turn block.
@@ -209,25 +223,25 @@ pub fn render_history(turns: &[ContextTurn], budget: usize) -> String {
 
 /// Seed for a new native session: every earlier turn of the Harness session.
 #[must_use]
-pub fn seed_block(turns: &[ContextTurn]) -> Option<String> {
+pub fn seed_block(turns: &[ContextTurn], budget: usize) -> Option<String> {
     if turns.is_empty() {
         return None;
     }
     Some(format!(
         "<harness-conversation kind=\"seed\">\nThis Harness conversation was started before you joined; other agents may have answered earlier turns. Conversation so far:\n{}</harness-conversation>",
-        render_history(turns, HISTORY_BUDGET_CHARS)
+        render_history(turns, budget)
     ))
 }
 
 /// Catch-up for an existing native session: turns answered by other agents since this agent's last turn.
 #[must_use]
-pub fn catchup_block(turns: &[ContextTurn]) -> Option<String> {
+pub fn catchup_block(turns: &[ContextTurn], budget: usize) -> Option<String> {
     if turns.is_empty() {
         return None;
     }
     Some(format!(
         "<harness-conversation kind=\"catch-up\">\nWhile you were away, other agents handled these turns of the same conversation:\n{}</harness-conversation>",
-        render_history(turns, HISTORY_BUDGET_CHARS)
+        render_history(turns, budget)
     ))
 }
 

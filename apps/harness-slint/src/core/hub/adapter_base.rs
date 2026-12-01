@@ -14,7 +14,7 @@ impl Adapter {
     }
 
     pub(super) fn active_id(&self) -> Option<String> {
-        self.view.as_ref().map(|v| v.id.0.clone())
+        self.views.main_id().map(str::to_owned)
     }
 
     pub(super) async fn startup(&mut self) {
@@ -27,6 +27,9 @@ impl Adapter {
         self.startup().await;
         if let Some(id) = self.active_id() {
             self.open(&id, false).await;
+        }
+        for id in self.views.pane_ids() {
+            self.open_pane(&id).await;
         }
     }
 
@@ -94,6 +97,7 @@ impl Adapter {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     pub(super) async fn handle(&mut self, command: Command) {
         match command {
             Command::CreateSession { agent, workspace } => {
@@ -104,6 +108,9 @@ impl Adapter {
             }
             Command::OpenSession { session } => self.open(&session, false).await,
             Command::OpenSessionAll { session } => self.open(&session, true).await,
+            Command::OpenPane { session } => self.open_pane(&session).await,
+            Command::ClosePane { session } => self.close_pane(&session),
+            Command::PeekSession { session } => self.peek(&session).await,
             Command::Send {
                 session,
                 agent,
@@ -122,9 +129,10 @@ impl Adapter {
             } => self.choose(session, request, option_id).await,
             Command::Chat(call) => self.chat(call),
             Command::Cancel { session } => {
-                // Steers still waiting for the hub must not outlive this Stop.
-                self.steer_epoch
-                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                // This session's steers still waiting for the hub must not outlive this Stop.
+                if let Ok(mut epochs) = self.steer_epoch.lock() {
+                    *epochs.entry(session.clone()).or_default() += 1;
+                }
                 if let Err(error) = self.core.stop(api::SessionId::new(session)).await {
                     self.report("stop", &error);
                 }
@@ -148,9 +156,7 @@ impl Adapter {
                 text,
                 context,
             } => self.steer(session, agent, text, context),
-            Command::SetMode { session, mode } => {
-                self.set_pref(session, Pref::Mode(mode)).await;
-            }
+            Command::SetMode { session, mode } => self.set_pref(session, Pref::Mode(mode)).await,
             Command::SetModel { session, model } => {
                 self.set_pref(session, Pref::Model(model)).await;
             }
@@ -176,7 +182,6 @@ impl Adapter {
                 }
                 self.refresh_agents().await;
             }
-
             Command::SetFallbackOrder(order) => {
                 let order = order.into_iter().map(api::AgentId::new).collect();
                 if let Err(error) = self.core.set_fallback_order(order).await {

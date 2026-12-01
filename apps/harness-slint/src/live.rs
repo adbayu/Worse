@@ -2,9 +2,7 @@
 //!
 //! While a turn runs, every tool call that reads or edits a file becomes the "latest" target. With follow on,
 //! the Live view shows it: a window of the file around the lines the agent read or wrote, those lines marked.
-//! The file is read from disk only while the Live tab is on screen (`LiveUi.active`); otherwise only the target
-//! is remembered. Agents send an edit as one old/new pair (no keystrokes), so the view marks the written lines
-//! once and lets the highlight settle; nothing is animated character by character.
+//! Files are read only while the tab is on screen (`LiveUi.active`); the user can edit one (`edit.rs`).
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -14,12 +12,12 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::ui::{AppWindow, LiveFile, LiveLine, LiveUi};
 
+mod edit;
 mod rows;
 mod view;
 
-use rows::read_span;
 pub(crate) use rows::row_file;
-use view::render;
+use {rows::read_span, view::render};
 
 /// Lines shown above and below the focus line (the view is a window of the file, not the whole file).
 const BEFORE: usize = 80;
@@ -116,6 +114,25 @@ pub(crate) fn install(window: &AppWindow) {
             render(&window, shown.as_ref());
         }
     });
+    edit::wire(window);
+}
+
+/// A file clicked in Files: Live shows it from the top. Follow is kept: paused stays here, live goes back
+/// to the agent's next read or edit.
+pub(crate) fn open_file(window: &AppWindow, path: &Path) {
+    crate::grid_layout::show_live();
+    let (path, focus) = (path.to_path_buf(), Focus::Open { line: 0 });
+    let target = Target { path, focus };
+    let tick = STATE.with(|cell| {
+        let mut s = cell.borrow_mut();
+        (s.shown, s.open_tick) = (Some(target.clone()), s.open_tick + 1);
+        s.open_tick
+    });
+    let ui = window.global::<LiveUi>();
+    ui.set_who(SharedString::new());
+    ui.set_view("code".into());
+    render(window, Some(&target));
+    ui.set_open_tick(tick);
 }
 
 /// Brings the Live tab to the front without changing what it shows (the Screen view asks for this when the

@@ -42,6 +42,8 @@ pub enum Event {
         message: Option<String>,
     },
     Sessions(Vec<SessionSummary>),
+    /// Reply to `Command::PeekSession`: the tail of a session that is not open.
+    Peek(super::Peek),
     SessionOpened {
         session: SessionSummary,
         items: Vec<(ItemId, Item)>,

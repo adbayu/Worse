@@ -285,7 +285,8 @@ fn config_defaults_on_and_round_trips() {
             recall: true,
             capture: false,
             graph: true,
-            concise: true
+            concise: true,
+            handover: 0
         }
     );
     let _ = fs::remove_dir_all(home);

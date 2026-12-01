@@ -1,0 +1,236 @@
+// Debug page: debug mode switch plus a viewer of what Harness sent to agents (each prompt with the context
+// Harness injected, session setup, MCP servers, process launches) and the token usage agents reported.
+// Rust (`debug_view.rs`) reads `<home>/logs/debug.jsonl` and fills `DebugUi`.
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme/tokens.slint";
+import { PageHeader, Group, StatusLine, SetButton, SegmentedControl } from "parts.slint";
+import { BoolRow } from "general/parts.slint";
+
+export struct DebugRow {
+    time: string,
+    kind: string,
+    agent: string,
+    title: string,
+    size: string,
+    warn: bool,
+}
+
+export global DebugUi {
+    in property <[DebugRow]> rows;
+    in property <int> selected: -1;
+    in property <string> detail;
+    in property <string> summary;
+    in property <string> path;
+    in property <string> status;
+    in-out property <string> filter: "all";
+    callback refresh();
+    callback select(int);
+    callback set-filter(string);
+    callback reveal();
+    callback clear();
+}
+
+component RecordRow inherits Rectangle {
+    in property <DebugRow> item;
+    in property <bool> active;
+    callback picked();
+    height: 30px;
+    border-radius: Theme.radius-sm;
+    background: root.active ? Theme.raised : (ta.has-hover ? Theme.hover : transparent);
+    accessible-role: list-item;
+    accessible-label: root.item.kind + " " + root.item.title;
+    accessible-action-default => {
+        root.picked();
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.picked();
+        }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        Text {
+            text: root.item.time;
+            width: 62px;
+            font-size: 11px;
+            font-family: Theme.mono-font;
+            color: Theme.icon-subtlest;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.item.kind;
+            width: 54px;
+            font-size: 11px;
+            font-weight: Theme.weight-semibold;
+            color: root.item.kind == "prompt" ? Theme.accent : Theme.foreground-subtle;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.item.agent;
+            width: 110px;
+            font-size: 12px;
+            color: Theme.foreground-subtle;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            text: root.item.title;
+            horizontal-stretch: 1;
+            font-size: 12px;
+            color: Theme.foreground;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            text: root.item.size;
+            font-size: 11px;
+            font-family: Theme.mono-font;
+            color: root.item.warn ? Theme.destructive : Theme.muted;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+        }
+    }
+}
+
+export component DebugPage inherits VerticalLayout {
+    in property <bool> stacked;
+    spacing: 20px;
+    init => {
+        DebugUi.refresh();
+    }
+
+    PageHeader {
+        title: @tr("Debug");
+        description: @tr("See exactly what Harness sends to your agents: every prompt with the context Harness adds (memory, recall, hand-over, hints), session setup and MCP servers, and the token usage each agent reports.");
+    }
+
+    Group {
+        title: @tr("Debug mode");
+        note: @tr("Off by default");
+        BoolRow {
+            first: true;
+            stacked: root.stacked;
+            key: "general.debugMode";
+            title: @tr("Record agent traffic");
+            description: @tr("Writes each prompt, session setup and usage report to logs/debug.jsonl in your data folder. Keys and environment values are blanked. Turn it off when you are done: prompts can be large.");
+        }
+    }
+
+    Rectangle {
+        background: Theme.card;
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: Theme.card-border;
+        VerticalLayout {
+            padding: 14px;
+            spacing: 12px;
+            HorizontalLayout {
+                spacing: 8px;
+                SegmentedControl {
+                    label: @tr("Show");
+                    current: DebugUi.filter;
+                    options: [
+                        { id: "all", label: @tr("All") },
+                        { id: "prompt", label: @tr("Prompts") },
+                        { id: "usage", label: @tr("Usage") },
+                        { id: "setup", label: @tr("Setup") },
+                    ];
+                    select(id) => {
+                        DebugUi.set-filter(id);
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+                SetButton {
+                    text: @tr("Refresh");
+                    variant: "secondary";
+                    clicked => {
+                        DebugUi.refresh();
+                    }
+                }
+                SetButton {
+                    text: @tr("Show in folder");
+                    variant: "ghost";
+                    clicked => {
+                        DebugUi.reveal();
+                    }
+                }
+                SetButton {
+                    text: @tr("Clear");
+                    variant: "ghost";
+                    clicked => {
+                        DebugUi.clear();
+                    }
+                }
+            }
+            if DebugUi.summary != "": Text {
+                text: DebugUi.summary;
+                font-size: 12px;
+                font-family: Theme.mono-font;
+                color: Theme.foreground;
+                wrap: word-wrap;
+            }
+            StatusLine {
+                text: DebugUi.status;
+            }
+            Rectangle {
+                height: 260px;
+                border-radius: Theme.radius-md;
+                border-width: 1px;
+                border-color: Theme.border;
+                if DebugUi.rows.length == 0: Text {
+                    text: @tr("Nothing recorded yet. Turn on debug mode, send a message, then Refresh.");
+                    font-size: 12px;
+                    color: Theme.muted;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+                ListView {
+                    for row[i] in DebugUi.rows: RecordRow {
+                        item: row;
+                        active: i == DebugUi.selected;
+                        picked => {
+                            DebugUi.select(i);
+                        }
+                    }
+                }
+            }
+            if DebugUi.detail != "": Rectangle {
+                height: 460px;
+                border-radius: Theme.radius-md;
+                border-width: 1px;
+                border-color: Theme.border;
+                background: Theme.background;
+                ScrollView {
+                    content-width: self.visible-width;
+                    content-height: detail.preferred-height + 24px;
+                    detail := TextInput {
+                        x: 12px;
+                        y: 12px;
+                        width: parent.visible-width - 24px;
+                        text: DebugUi.detail;
+                        read-only: true;
+                        wrap: word-wrap;
+                        single-line: false;
+                        font-size: 12px;
+                        font-family: Theme.mono-font;
+                        color: Theme.foreground;
+                        selection-background-color: Theme.accent.with-alpha(0.35);
+                    }
+                }
+            }
+            if DebugUi.path != "": Text {
+                text: DebugUi.path;
+                font-size: 11px;
+                font-family: Theme.mono-font;
+                color: Theme.icon-subtlest;
+                overflow: elide;
+            }
+        }
+    }
+}

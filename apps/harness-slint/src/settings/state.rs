@@ -24,6 +24,27 @@ pub(super) fn bundle_for(language: Language) -> &'static str {
     }
 }
 
+/// Settings › Appearance › Layout → `Look` (sidebar / prompt box / side panel finish, rows, corners).
+fn apply_layout(look: &crate::ui::Look<'_>, a: &harness_settings::AppearanceSettings) {
+    look.set_sidebar_style(a.sidebar_style.as_str().into());
+    let tint = parse_hex(&a.sidebar_tint);
+    look.set_sidebar_tinted(tint.is_some());
+    look.set_sidebar_tint(tint.unwrap_or_default());
+    look.set_composer_style(a.composer_style.as_str().into());
+    look.set_pane_style(a.pane_style.as_str().into());
+    look.set_corners(a.corners.as_str().into());
+    look.set_session_meta(a.session_meta.as_str().into());
+    look.set_agent_dot(a.agent_dot);
+    look.set_account_card(a.account_card);
+    look.set_sidebar_actions(a.sidebar_actions.as_str().into());
+    look.set_brand(a.brand.as_str().into());
+    look.set_nav_arrows(a.nav_arrows);
+    look.set_section_labels(a.section_labels);
+    look.set_density(a.density.as_str().into());
+    look.set_arrangement(a.arrangement.as_str().into());
+    crate::grid_layout::apply(&a.arrangement, &a.grid_layout);
+}
+
 impl State {
     pub(super) fn send(&self, req: Req) {
         // worker 已退出只会发生在关停阶段。
@@ -73,8 +94,10 @@ impl State {
         let look = self.window.global::<crate::ui::Look>();
         look.set_thinking(settings.appearance.thinking_style.as_str().into());
         look.set_words(settings.appearance.status_words.as_str().into());
+        apply_layout(&look, &settings.appearance);
         crate::wallpaper::apply(&self.window, &settings.appearance);
         sync_launch_at_startup(settings.general.launch_at_startup);
+        harness_agent_hub::debug_log::set_enabled(settings.general.debug_mode);
         let bundle = bundle_for(settings.general.language);
         if slint::select_bundled_translation(bundle).is_err() {
             self.status("language unavailable", true);

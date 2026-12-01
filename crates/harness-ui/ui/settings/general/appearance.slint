@@ -5,6 +5,7 @@ import { Button } from "../../components/controls.slint";
 import { SettingsUi } from "../globals.slint";
 import { PageHeader, Group, SettingRow, Switch, TextField, Stepper, RangeSlider, Select, SetButton, Pill, SegmentedControl, CapsLabel, Dot } from "../parts.slint";
 import { BoolRow, SectionCaps, ThemeOption, Swatch, ThinkTile, FieldTile } from "./parts.slint";
+import { LayoutCard } from "./layout_card.slint";
 
 export component AppearancePage inherits VerticalLayout {
     in property <bool> stacked;
@@ -47,7 +48,9 @@ export component AppearancePage inherits VerticalLayout {
             }
         }
     }
-    // Card · Colour & type
+    LayoutCard {
+        stacked: root.stacked;
+    }
     Group {
         title: @tr("Colour & type");
         note: @tr("Per window");
@@ -117,7 +120,7 @@ export component AppearancePage inherits VerticalLayout {
             stacked: root.stacked;
             pad-y: 10px;
             title: @tr("Density");
-            description: @tr("Comfortable adds padding to rows and messages.");
+            description: @tr("Compact makes the sidebar's rows and buttons shorter.");
             SegmentedControl {
                 label: @tr("Density");
                 options: [{ id: "compact", label: @tr("Compact") }, { id: "comfortable", label: @tr("Comfortable") }];
@@ -308,7 +311,6 @@ export component AppearancePage inherits VerticalLayout {
             }
         }
     }
-    // Card · Preview
     Group {
         title: @tr("Preview");
         note: @tr("Sample chat bubble");
@@ -337,8 +339,6 @@ export component AppearancePage inherits VerticalLayout {
             }
         }
     }
-
-    // ---- Beyond the design: existing settings, kept below ----
     SectionCaps {
         text: @tr("ADVANCED");
     }

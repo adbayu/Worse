@@ -62,50 +62,49 @@ impl Adapter {
         // 修复说明：重试/回退/编辑重发后端口会重新打开会话；hub 在快照之前已发布的本会话事件（TurnQueued、
         // TurnStarted…）仍在订阅缓冲里。若照常应用，TurnQueued 会以空映射覆盖快照建立的条目映射并重复添加用户
         // 气泡，之后的 MessageDelta 另起新助手行，快照里的助手行永远停在 Streaming。快照之前的事件已包含在快照中，丢弃。
-        let is_open = match (&self.view, &event.session_id) {
-            (Some(view), Some(id)) => &view.id == id && event.seq > view.since,
-            _ => false,
-        };
-        if !is_open {
-            let open = self.view.as_ref().map(|v| v.id.0.clone());
-            if let Some(tool) = open.and_then(|open| self.fleet.subagent_tool(&open, &event)) {
+        // 主会话与额外窗格（pane）都按各自视图的 since 过滤。
+        let open = event
+            .session_id
+            .as_ref()
+            .map(|id| id.0.clone())
+            .filter(|id| self.views.get(id).is_some_and(|v| event.seq > v.since));
+        let Some(id) = open else {
+            let main = self.active_id();
+            if let Some(tool) = main.and_then(|main| self.fleet.subagent_tool(&main, &event)) {
                 self.emit(tool);
             }
-        }
-        if is_open && matches!(event.kind, EventKind::TurnsRemoved { .. }) {
+            return;
+        };
+        if matches!(event.kind, EventKind::TurnsRemoved { .. }) {
             // 回退/编辑重发/重试删除了回合：已显示的条目和 item→turn 映射都已失效，按快照重建视图。
-            if let Some(id) = self.active_id() {
+            if self.views.is_main(&id) {
                 self.open(&id, false).await;
+            } else {
+                self.open_pane(&id).await;
             }
             return;
         }
-        if is_open {
-            let options = matches!(
-                event.kind,
-                EventKind::TurnStarted { .. }
-                    | EventKind::TurnFinished { .. }
-                    | EventKind::TurnPaused { .. }
-                    | EventKind::SessionOptionsChanged { .. }
-                    | EventKind::AgentSwitched { .. }
-            );
-            let meta = match &event.kind {
-                EventKind::TurnFinished { .. } => true,
-                EventKind::SubagentUpdated { subagent } => {
-                    subagent.finished_at.is_some() && !subagent.status.is_active()
-                }
-                _ => false,
-            };
-            self.on_session_event(event.kind);
-            if options {
-                if let Some(id) = self.active_id() {
-                    self.session_options(&id, false).await;
-                }
+        let options = matches!(
+            event.kind,
+            EventKind::TurnStarted { .. }
+                | EventKind::TurnFinished { .. }
+                | EventKind::TurnPaused { .. }
+                | EventKind::SessionOptionsChanged { .. }
+                | EventKind::AgentSwitched { .. }
+        );
+        let meta = match &event.kind {
+            EventKind::TurnFinished { .. } => true,
+            EventKind::SubagentUpdated { subagent } => {
+                subagent.finished_at.is_some() && !subagent.status.is_active()
             }
-            if meta {
-                if let Some(id) = self.active_id() {
-                    self.session_meta(&id).await;
-                }
-            }
+            _ => false,
+        };
+        self.on_session_event(&id, event.kind);
+        if options {
+            self.session_options(&id, false).await;
+        }
+        if meta {
+            self.session_meta(&id).await;
         }
     }
 
@@ -153,10 +152,7 @@ impl Adapter {
         } else {
             None
         };
-        let locked = self
-            .view
-            .as_ref()
-            .is_some_and(|v| v.id.0 == session && v.running);
+        let locked = self.views.get(session).is_some_and(|v| v.running);
         self.emit(Event::SessionOptions {
             session: session.to_owned(),
             agent: mode_list.agent.0.clone(),
@@ -223,25 +219,21 @@ impl Adapter {
             // hub 已在运行：重启请求只在启动失败的等待循环里处理（见 `run`）。
             return;
         };
-        let turn = self
-            .view
-            .as_ref()
-            .filter(|v| v.id.0 == session)
-            .and_then(|v| v.last_failed.clone());
+        let turn = self.views.get(&session).and_then(|v| v.last_failed.clone());
         let Some(turn_id) = turn else {
             return self.emit(Event::Error(format!(
                 "session {session} has no failed turn to retry"
             )));
         };
         let request = api::Retry {
-            session_id: api::SessionId::new(session),
+            session_id: api::SessionId::new(session.clone()),
             turn_id,
             agent: None,
             restore_files: false,
         };
         match self.core.retry_turn(request).await {
             Ok(_) => {
-                if let Some(view) = self.view.as_mut() {
+                if let Some(view) = self.views.get_mut(&session) {
                     view.last_failed = None;
                 }
             }

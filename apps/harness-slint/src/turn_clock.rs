@@ -90,6 +90,11 @@ pub(crate) fn shown_secs() -> i32 {
     secs_since(at, now_ms())
 }
 
+/// Seconds `session`'s turn has been running (an extra chat widget's working line), or -1 when unknown.
+pub(crate) fn secs_of(session: &str) -> i32 {
+    start_of(session).map_or(-1, |at| secs_since(at, now_ms()))
+}
+
 fn secs_since(at: i64, now: i64) -> i32 {
     i32::try_from(now.saturating_sub(at).max(0) / 1000).unwrap_or(i32::MAX)
 }

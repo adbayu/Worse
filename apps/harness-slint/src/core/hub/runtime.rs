@@ -155,7 +155,7 @@ pub async fn run(
     let mut events = core.subscribe();
     let mut store_rx = store.subscribe();
     let snapshot = store.snapshot();
-    let steer_epoch = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let steer_epoch = super::SteerEpochs::default();
     let steer_tx = spawn_steer_worker(Arc::clone(&core), ev.clone(), Arc::clone(&steer_epoch));
     let mut adapter = Adapter {
         core: Arc::clone(&core),
@@ -169,7 +169,7 @@ pub async fn run(
         },
         agents: Vec::new(),
         sticky: HashMap::new(),
-        view: None,
+        views: super::views::Views::default(),
         permissions: HashMap::new(),
         next_request: 1,
         fleet: crate::core::fleet::Fleet::default(),
@@ -211,12 +211,12 @@ pub async fn run(
 fn spawn_steer_worker(
     core: Arc<dyn HarnessCore>,
     ev: mpsc::UnboundedSender<Event>,
-    epoch: Arc<std::sync::atomic::AtomicU64>,
-) -> mpsc::UnboundedSender<(u64, api::SendMessage)> {
-    let (tx, mut rx) = mpsc::unbounded_channel::<(u64, api::SendMessage)>();
+    epoch: super::SteerEpochs,
+) -> mpsc::UnboundedSender<(String, u64, api::SendMessage)> {
+    let (tx, mut rx) = mpsc::unbounded_channel::<(String, u64, api::SendMessage)>();
     tokio::spawn(async move {
-        while let Some((issued, request)) = rx.recv().await {
-            if epoch.load(std::sync::atomic::Ordering::SeqCst) != issued {
+        while let Some((session, issued, request)) = rx.recv().await {
+            if super::steer_epoch_of(&epoch, &session) != issued {
                 continue;
             }
             if let Err(error) = core.steer(request).await {

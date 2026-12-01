@@ -1,0 +1,72 @@
+// Live view editor: the whole shown file in a plain mono text editor with line numbers (no highlighting while
+// typing). Ctrl+S saves; the header's Save / Cancel do the same. Rust owns the file (src/live/edit.rs).
+// 新功能：Live 组件可编辑代码。
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme/tokens.slint";
+import { LiveUi } from "live_ui.slint";
+
+export component LiveEditor inherits Rectangle {
+    property <length> line-h: probe.preferred-height;
+    property <length> gutter: 48px;
+    clip: true;
+    init => {
+        ed.focus();
+    }
+    probe := Text {
+        visible: false;
+        text: "0";
+        font-size: Theme.code-size;
+        font-family: Theme.mono-font;
+    }
+    sv := ScrollView {
+        width: parent.width;
+        height: parent.height;
+        content-height: max(self.visible-height, ed.preferred-height + 24px);
+        content-width: max(self.visible-width, ed.preferred-width + root.gutter + 24px);
+        TouchArea {
+            mouse-cursor: MouseCursor.text;
+            clicked => {
+                ed.focus();
+            }
+        }
+        for i in LiveUi.edit-lines: Text {
+            x: 0;
+            y: 8px + i * root.line-h;
+            width: root.gutter - 10px;
+            height: root.line-h;
+            text: i + 1;
+            font-size: Theme.code-size - 1px;
+            font-family: Theme.mono-font;
+            color: Theme.foreground-subtlest;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+        FocusScope {
+            x: root.gutter;
+            y: 8px;
+            width: max(sv.visible-width - root.gutter - 12px, ed.preferred-width);
+            height: ed.preferred-height;
+            capture-key-pressed(event) => {
+                if event.modifiers.control && !event.modifiers.alt && (event.text == "s" || event.text == "S") {
+                    LiveUi.edit-save(ed.text);
+                    return accept;
+                }
+                reject
+            }
+            ed := TextInput {
+                text <=> LiveUi.edit-text;
+                single-line: false;
+                wrap: no-wrap;
+                color: Theme.foreground;
+                font-size: Theme.code-size;
+                font-family: Theme.mono-font;
+                selection-background-color: Theme.text-selection;
+                accessible-label: LiveUi.name;
+                edited => {
+                    LiveUi.edit-changed(self.text);
+                }
+            }
+        }
+    }
+}

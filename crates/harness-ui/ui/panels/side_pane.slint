@@ -5,6 +5,7 @@ import { Icon, IconButton, Icons, SectionLabel, Segmented } from "../components/
 import { LiveUi } from "./live.slint";
 import { OverviewPanel } from "./overview.slint";
 import { PanelHost } from "./panels.slint";
+import { PaneHeader } from "./pane_header.slint";
 import { Frost } from "../theme/backdrop.slint";
 import { Look } from "../theme/look.slint";
 import { Theme } from "../theme/tokens.slint";
@@ -16,26 +17,37 @@ export component SidePane inherits Rectangle {
     in-out property <bool> wide;
     callback toggle(int);
     callback close();
+    // One tab as a grid widget (`ui/layout/grid_frames.slint`): no tab strip and no card of its own; the
+    // grid frame draws the card, and Rust sets LiveUi.active from the widgets on the grid.
+    in property <bool> single;
     // Rust renders the Live view only while it is on screen.
     init => {
-        LiveUi.active = root.tab == "live";
+        if !root.single {
+            LiveUi.active = root.tab == "live";
+        }
     }
     changed tab => {
-        LiveUi.active = root.tab == "live";
+        if !root.single {
+            LiveUi.active = root.tab == "live";
+        }
     }
     // Floating glass pane beside the transcript.
-    background: Theme.panel;
-    border-radius: Theme.radius-2xl;
-    border-width: 1px;
-    border-color: Theme.glass-rim;
-    drop-shadow-blur: Theme.glass-shadow-blur;
-    drop-shadow-offset-y: Theme.glass-shadow-y;
-    drop-shadow-color: Theme.glass-shadow;
+    // Settings › Appearance › Layout: "solid" is an opaque card without frost or inner glow.
+    property <bool> glassy: Look.pane-style != "solid" && !root.single;
+    background: root.single ? transparent : root.glassy ? Theme.panel : Theme.glass-strong;
+    border-radius: Look.card-radius;
+    border-width: root.single ? 0px : 1px;
+    border-color: root.glassy ? Theme.glass-rim : Theme.border;
+    // 修复：网格组件里阴影只把模糊设为 0，偏移 18px 和 50% 黑色还在；Slint 仍然画出一块硬边的阴影，
+    // 透过透明的面板显示成从标题中间开始的暗色圆角框（Overview / Files / Live 顶部像有一道缝）。单独模式完全不画阴影。
+    drop-shadow-blur: root.single ? 0px : Theme.glass-shadow-blur;
+    drop-shadow-offset-y: root.single ? 0px : Theme.glass-shadow-y;
+    drop-shadow-color: root.single ? transparent : Theme.glass-shadow;
     clip: true;
-    if Look.has-wallpaper: Frost {
+    if Look.has-wallpaper && root.glassy: Frost {
         radius: parent.border-radius;
     }
-    Rectangle {
+    if root.glassy: Rectangle {
         border-radius: parent.border-radius;
         inner-shadow-blur: Theme.glass-inner-blur;
         inner-shadow-offset-y: 1px;
@@ -55,7 +67,7 @@ export component SidePane inherits Rectangle {
     VerticalLayout {
         padding-left: 1px;
         // Tabs as segmented pills (design 01: Overview / Git / Terminal / Files); Diff and Search keep a title.
-        HorizontalLayout {
+        if !root.single: HorizontalLayout {
             height: 48px;
             padding-left: 12px;
             padding-right: 8px;
@@ -103,6 +115,18 @@ export component SidePane inherits Rectangle {
                 }
             }
         }
+        // 修复：网格里的 Files / Overview 组件没有像其它组件那样的整条顶栏（Overview 直接从内容开始）。
+        if root.single && (root.tab == "files" || root.tab == "overview"): PaneHeader {
+            icon: root.tab == "files" ? Icons.folder : Icons.layers;
+            title: root.tab == "files" ? @tr("Files") : @tr("Overview");
+            subtitle: root.workspace;
+            action-icon: Icons.search;
+            action-label: root.tab == "files" ? @tr("Search files") : "";
+            action => {
+                ChatUi.palette-scope = "files";
+                ChatUi.palette-open = true;
+            }
+        }
         if root.tab == "files": VerticalLayout {
             vertical-stretch: 1;
             padding-top: 2px;
@@ -148,7 +172,8 @@ export component SidePane inherits Rectangle {
                     }
                 }
             }
-            HorizontalLayout {
+            // In a grid widget the header already names the workspace.
+            if !root.single: HorizontalLayout {
                 height: 24px;
                 padding-left: 12px;
                 padding-right: 12px;

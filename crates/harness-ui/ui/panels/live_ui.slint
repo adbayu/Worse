@@ -1,0 +1,60 @@
+// Live view data, filled by src/live.rs (split out of live.slint so the header can live in its own file).
+// mark: 0 plain, 1 read by the agent, 2 written by the agent, 3 about to change (edit not applied yet).
+export struct LiveLine {
+    no: int,
+    text: string,
+    code-light: styled-text,
+    code-dark: styled-text,
+    highlighted: bool,
+    mark: int,
+}
+
+export struct LiveFile {
+    path: string,
+    name: string,
+    current: bool,
+}
+
+export global LiveUi {
+    // The Live tab is on screen (set by the Side Pane); Rust renders only then.
+    in-out property <bool> active;
+    // What the tab shows: "code" (the file the agent touches) or "screen" (the computer it is using).
+    // With follow on, Rust switches to whichever the agent used last.
+    in-out property <string> view: "code";
+    // Follow the agent: every tool that reads or edits a file moves the view there.
+    in-out property <bool> follow: true;
+    in-out property <bool> follow-subagents: false;
+    in property <string> who;
+    in property <string> path;
+    in property <string> name;
+    // "read" | "edit" | "pending" | "open" | "" (nothing yet).
+    in property <string> action;
+    in property <string> note;
+    in property <[LiveLine]> lines;
+    // Index (into `lines`) the view scrolls to; `epoch` changes on every new view so the highlight flashes.
+    in property <int> focus;
+    in property <int> epoch;
+    // Longest shown line, in character cells (the list scrolls sideways instead of wrapping code).
+    in property <int> cols;
+    // Files the agent touched in the current turn, oldest first.
+    in property <[LiveFile]> trail;
+    // Bumped by Rust when the view should come to the front (a file chip was clicked in the chat).
+    in property <int> open-tick;
+    callback open(string, int);
+    callback set-follow(bool);
+    // The Live panel appeared: Rust renders the current target.
+    callback refresh();
+    // Editing the shown file (src/live/edit.rs): `can-edit` the file is a text file on disk the editor can
+    // open; `editing` the editor replaces the code view; `edit-text` its contents; `edit-dirty` unsaved
+    // changes; `edit-note` a save problem or warning.
+    in property <bool> can-edit;
+    in property <bool> editing;
+    in-out property <string> edit-text;
+    in property <int> edit-lines: 1;
+    in property <bool> edit-dirty;
+    in property <string> edit-note;
+    callback edit-start();
+    callback edit-changed(string);
+    callback edit-save(string);
+    callback edit-cancel();
+}

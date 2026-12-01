@@ -1,0 +1,215 @@
+// Parts of an extra chat's prompt box (`pane_composer.slint`): mode chips, attachment chips and the plus menu, copied
+// from the main composer (`chat/composer_parts.slint`, `chat/composer.slint`).
+import { GridUi, PeekView } from "grid_ui.slint";
+import { Icon, IconButton, Icons, MenuItem, MenuShell } from "../components/controls.slint";
+import { WorkLibraryUi } from "../work/work_page.slint";
+import { Theme } from "../theme/tokens.slint";
+// A sticky Harness mode that is on (Deep research, PRD mode): click turns it off.
+export component ModeChip inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    callback clicked();
+    height: 28px;
+    width: mode-row.preferred-width;
+    border-radius: Theme.radius-md;
+    background: mta.has-hover ? Theme.accent-soft.darker(0.1) : Theme.accent-soft;
+    border-width: 1px;
+    border-color: Theme.accent-line;
+    accessible-role: button;
+    accessible-label: root.label + " on, turn off";
+    mode-row := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 6px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            size: Theme.icon-sm;
+            tint: Theme.accent-fg;
+        }
+        Text {
+            text: root.label;
+            font-size: Theme.ui-sm;
+            color: Theme.accent-fg;
+            vertical-alignment: center;
+        }
+        Icon {
+            y: (parent.height - self.height) / 2;
+            source: Icons.x;
+            size: 12px;
+            tint: Theme.accent-fg;
+        }
+    }
+    mta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Attached files as chips (like the main composer's ChipStrip).
+export component FileStrip inherits Rectangle {
+    in property <PeekView> view;
+    height: 28px;
+    clip: true;
+    HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        padding-left: 4px;
+        for f[fi] in root.view.files: Rectangle {
+            height: 28px;
+            width: chip-row.preferred-width;
+            border-radius: Theme.radius-full;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.glass-border;
+            chip-row := HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 4px;
+                spacing: 6px;
+                Icon {
+                    source: f.marked ? Icons.image : Icons.paperclip;
+                    size: Theme.icon-sm;
+                    tint: Theme.icon-subtle;
+                }
+                Text {
+                    text: f.label;
+                    font-size: Theme.ui-sm;
+                    color: Theme.foreground;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    max-width: 200px;
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.x;
+                    label: @tr("Remove attachment {0}", f.label);
+                    size: 20px;
+                    icon-size: 12px;
+                    clicked => {
+                        GridUi.pane-unattach(root.view.session, fi);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The "+" menu (attach, slash / mention, Deep research, PRD, create slides / sheet / document, Work library).
+// 修复：先调用再 close()：关闭会销毁弹窗，之后读 root.view 会读到空的 session。
+export component PanePlusMenu inherits PopupWindow {
+    in property <PeekView> view;
+    // Text typed into the prompt ("/" or "@"), and a starting draft for the create entries.
+    callback insert(string);
+    callback start(string);
+    MenuShell {
+        MenuItem {
+            text: @tr("Add files or photos");
+            detail: "Ctrl+U";
+            show-check: false;
+            has-icon: true;
+            icon: Icons.paperclip;
+            clicked => {
+                GridUi.pane-attach(root.view.session);
+                root.close();
+            }
+        }
+        MenuItem {
+            text: @tr("Slash commands");
+            show-check: false;
+            has-icon: true;
+            icon: Icons.square-terminal;
+            clicked => {
+                root.insert("/");
+                root.close();
+            }
+        }
+        MenuItem {
+            text: @tr("Mention a file, session or agent");
+            show-check: false;
+            has-icon: true;
+            icon: Icons.at-sign;
+            clicked => {
+                root.insert("@");
+                root.close();
+            }
+        }
+        // 修复：额外聊天的 + 菜单少了白板；画好的图附到这个组件的下一条消息。
+        MenuItem {
+            text: @tr("Whiteboard");
+            show-check: false;
+            has-icon: true;
+            icon: Icons.brush;
+            clicked => {
+                GridUi.pane-whiteboard(root.view.session);
+                root.close();
+            }
+        }
+        MenuItem {
+            text: "Deep research";
+            description: "Search the web and write a sourced report";
+            has-icon: true;
+            icon: Icons.globe;
+            checked: root.view.dock.research;
+            clicked => {
+                GridUi.pane-pick(root.view.session, "mode", "harness:research");
+                root.close();
+            }
+        }
+        MenuItem {
+            text: "PRD mode";
+            description: "Interview, write a reviewed PRD and a task plan before coding";
+            has-icon: true;
+            icon: Icons.list-todo;
+            checked: root.view.dock.prd;
+            clicked => {
+                GridUi.pane-pick(root.view.session, "mode", "harness:prd");
+                root.close();
+            }
+        }
+        MenuItem {
+            text: @tr("Create slides");
+            description: @tr("Start a new slide deck with the agent");
+            show-check: false;
+            has-icon: true;
+            icon: Icons.monitor;
+            clicked => {
+                root.start("Create a slide deck using the harness-work tools about: ");
+                root.close();
+            }
+        }
+        MenuItem {
+            text: @tr("Create spreadsheet");
+            description: @tr("Start a formula-backed sheet with the agent");
+            show-check: false;
+            has-icon: true;
+            icon: Icons.folders;
+            clicked => {
+                root.start("Create a spreadsheet using the harness-work tools for: ");
+                root.close();
+            }
+        }
+        MenuItem {
+            text: @tr("Create document");
+            description: @tr("Draft a formatted report or proposal");
+            show-check: false;
+            has-icon: true;
+            icon: Icons.file-text;
+            clicked => {
+                root.start("Create a formatted document using the harness-work tools for: ");
+                root.close();
+            }
+        }
+        MenuItem {
+            text: @tr("Work library & templates");
+            show-check: false;
+            has-icon: true;
+            icon: Icons.scan;
+            clicked => {
+                WorkLibraryUi.show();
+                root.close();
+            }
+        }
+    }
+}

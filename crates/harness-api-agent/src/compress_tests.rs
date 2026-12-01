@@ -135,6 +135,28 @@ fn fit_folds_oldest_turns_before_dropping_anything() {
 }
 
 #[test]
+fn fit_leaves_room_so_the_next_requests_keep_their_prefix() {
+    let big = "z".repeat(60_000);
+    let mut messages = Vec::new();
+    for i in 0..12 {
+        messages.push(user(&format!("task {i}")));
+        messages.push(call(&format!("c{i}"), "read_file"));
+        messages.push(result(&format!("c{i}"), &big));
+        messages.push(answer(&format!("done {i}")));
+    }
+    let mut folds = Folds::default();
+    folds.fit(&mut messages);
+    assert!(folds.view_size(&messages) <= VIEW_LOW_CHARS);
+    // 下一步的工具结果加进来后，前面的内容（含折叠摘要）不变：提示缓存的前缀保持稳定。
+    let before = folds.view(&messages);
+    messages.push(call("n1", "read_file"));
+    messages.push(result("n1", &"y".repeat(20_000)));
+    folds.fit(&mut messages);
+    let after = folds.view(&messages);
+    assert_eq!(after[..before.len()], before[..]);
+}
+
+#[test]
 fn status_lists_valid_ranges_and_nudge_fires_once_per_step() {
     let mut messages = sample();
     let mut folds = Folds::default();
@@ -142,16 +164,25 @@ fn status_lists_valid_ranges_and_nudge_fires_once_per_step() {
     assert!(status.contains("m0-m3"), "{status}");
     assert!(status.contains("m4-m7"), "{status}");
     assert!(compress_tools::nudge(&mut folds, &messages).is_none());
-    let big = "q".repeat(170_000);
-    messages.insert(2, result("c1", &big));
+    // 低于预算四分之三时不提示：上下文不该在 ~40k token 时就被折叠（会打掉提示缓存）。
+    let small = "q".repeat(170_000);
+    messages.insert(2, result("c1", &small));
     messages.remove(3);
     for _ in 0..KEEP_TAIL {
         messages.push(answer("tail"));
     }
+    assert!(compress_tools::nudge(&mut folds, &messages).is_none());
+    let big = "q".repeat(310_000);
+    messages[2] = result("c1", &big);
     let note = compress_tools::nudge(&mut folds, &messages).unwrap();
     assert!(
-        note.contains("context_compress") && note.contains("m0-m2 ~42"),
+        note.contains("context_compress") && note.contains("m0-m2 ~77"),
         "{note}"
     );
     assert!(compress_tools::nudge(&mut folds, &messages).is_none());
+    // 模型折叠回阈值以下后重新计数：再涨回阈值时又会提示。
+    messages[2] = result("c1", &small);
+    assert!(compress_tools::nudge(&mut folds, &messages).is_none());
+    messages[2] = result("c1", &big);
+    assert!(compress_tools::nudge(&mut folds, &messages).is_some());
 }

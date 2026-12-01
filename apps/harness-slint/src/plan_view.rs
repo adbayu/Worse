@@ -4,7 +4,7 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::ui::{AgentRow, AppWindow, ChatUi, PlanLimit, PlanSimple};
 
-const AGY_ACCOUNT: &str = "agy-account-";
+pub(crate) const AGY_ACCOUNT: &str = "agy-account-";
 const SUBSCRIPTION: &[&str] = &["claude-code", "codex", "agy", "command-code"];
 
 fn subscription(id: &str) -> bool {
@@ -87,7 +87,31 @@ fn simple_of_agent(a: &AgentRow) -> PlanSimple {
         agent: true,
     }
 }
+thread_local! {
+    /// Active agy accounts of the last render, for [`rows_for`].
+    static AGY_ACTIVE: std::cell::RefCell<HashSet<String>> = std::cell::RefCell::new(HashSet::new());
+}
+
+/// Plan rows bound to `agent` (an extra chat widget's agent), from the last render: (bars, agent rows).
+pub fn rows_for(window: &AppWindow, agent: &str) -> (Vec<PlanLimit>, Vec<PlanSimple>) {
+    let bound: HashSet<String> = std::iter::once(agent.to_owned()).collect();
+    let agy_active = AGY_ACTIVE.with(|a| a.borrow().clone());
+    let chat = window.global::<ChatUi>();
+    let active = chat
+        .get_plan_limits()
+        .iter()
+        .filter(|p| row_bound(p.id.as_str(), &bound, &agy_active))
+        .collect();
+    let current = chat
+        .get_plan_simple()
+        .iter()
+        .filter(|p| row_bound(p.id.as_str(), &bound, &agy_active))
+        .collect();
+    (active, current)
+}
+
 pub fn render(window: &AppWindow, all: &[PlanLimit], agy_active: &HashSet<String>) {
+    AGY_ACTIVE.with(|a| a.borrow_mut().clone_from(agy_active));
     let limits: Vec<PlanLimit> = all.to_vec();
     let agy_rows = all
         .iter()
@@ -122,4 +146,6 @@ pub fn render(window: &AppWindow, all: &[PlanLimit], agy_active: &HashSet<String
     chat.set_plan_current(ModelRc::new(VecModel::from(current)));
     chat.set_plan_limits(ModelRc::new(VecModel::from(limits)));
     chat.set_plan_simple(ModelRc::new(VecModel::from(simple)));
+    // Extra chat widgets show their own agent's rows (`grid_layout/chats.rs`).
+    crate::grid_layout::panes_changed();
 }

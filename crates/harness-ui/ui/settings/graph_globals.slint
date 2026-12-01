@@ -13,6 +13,8 @@ export global RecallUi {
     in property <bool> auto-recall: true;
     in property <bool> auto-capture: true;
     in property <bool> concise: true;
+    // Hand-over budget in characters (catchup::history_budget, already clamped).
+    in property <int> handover: 40000;
     in-out property <string> draft;
     in-out property <string> draft-kind: "fact";
     in-out property <bool> draft-global;
@@ -23,6 +25,7 @@ export global RecallUi {
     callback set-auto-recall(bool);
     callback set-auto-capture(bool);
     callback set-concise(bool);
+    callback set-handover(int);
 }
 
 // Settings › Memory › Graph: the project's Graphify knowledge graph (`harness_agent_hub::graphify`).

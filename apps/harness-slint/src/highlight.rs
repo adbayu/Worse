@@ -10,7 +10,7 @@ use slint::StyledText;
 
 mod keywords;
 
-use keywords::{C_LIKE, DATA, GO, JS, PYTHON, RUST, SHELL};
+use keywords::{C_LIKE, DATA, GO, JS, PYTHON, RUST, SHELL, SLINT};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Tok {
@@ -62,6 +62,7 @@ fn lang(name: &str) -> Option<Lang> {
         },
         "c" | "h" | "cpp" | "c++" | "cc" | "hpp" | "java" | "kotlin" | "cs" | "csharp"
         | "swift" => c(C_LIKE),
+        "slint" => c(SLINT),
         "json" | "jsonc" | "json5" => c(DATA),
         "py" | "python" => hash(PYTHON),
         "sh" | "bash" | "zsh" | "shell" | "console" | "ps1" | "powershell" => hash(SHELL),

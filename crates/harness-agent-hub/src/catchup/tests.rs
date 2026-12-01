@@ -99,3 +99,28 @@ fn history_with_tools_stays_within_budget() {
     assert!(text.contains("chars omitted)"));
     assert!(text.contains("earlier turns omitted") || text.contains("[turn 0]"));
 }
+
+#[test]
+fn history_budget_defaults_and_clamps() {
+    assert_eq!(history_budget(0), DEFAULT_HISTORY_CHARS);
+    assert_eq!(history_budget(100), MIN_HISTORY_CHARS);
+    assert_eq!(history_budget(16_000), 16_000);
+    assert_eq!(history_budget(9_000_000), HISTORY_BUDGET_CHARS);
+}
+
+#[test]
+fn seed_stays_inside_the_budget() {
+    let turns: Vec<ContextTurn> = (1..=60)
+        .map(|seq| ContextTurn {
+            seq,
+            agent: "Claude Code".into(),
+            user: "question ".repeat(200),
+            assistant: "answer ".repeat(800),
+            tools: Vec::new(),
+        })
+        .collect();
+    let small = seed_block(&turns, 16_000).unwrap();
+    let full = seed_block(&turns, HISTORY_BUDGET_CHARS).unwrap();
+    assert!(small.len() < 16_000 + 400, "{}", small.len());
+    assert!(full.len() > small.len() * 3);
+}

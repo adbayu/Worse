@@ -24,7 +24,7 @@ impl Hub {
         if let Some(id) = missing.first() {
             return Err(ApiError::NotFound(format!("session {id}")));
         }
-        Self::retire(&mut actors, &ids).await?;
+        self.retire(&mut actors, &ids).await?;
         let now = now_ms();
         let changed = self
             .ctx
@@ -110,7 +110,7 @@ impl Hub {
         self.check_open()?;
         let mut actors = self.actors.lock().await;
         let ids = self.archived_selection(selection).await?;
-        Self::retire(&mut actors, &ids).await?;
+        self.retire(&mut actors, &ids).await?;
         let deleted = self.delete_rows(ids).await?;
         drop(actors);
         if deleted > 0 {
@@ -122,7 +122,7 @@ impl Hub {
     pub(crate) async fn delete_session_now(&self, id: SessionId) -> ApiResult<()> {
         let mut actors = self.actors.lock().await;
         let ids = vec![id];
-        Self::retire(&mut actors, &ids).await?;
+        self.retire(&mut actors, &ids).await?;
         let deleted = self.delete_rows(ids).await?;
         drop(actors);
         if deleted > 0 {

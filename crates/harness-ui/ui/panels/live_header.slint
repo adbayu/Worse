@@ -1,0 +1,277 @@
+// Live view header: a status badge (what the agent did, coloured), the file and a muted detail line, then one
+// compact toolbar (Code / Screen, Subagents, Live / Paused); below it the turn's file trail as breadcrumbs.
+// 修复：原来的顶栏是三个各自带边框的按钮加 "→" 文字面包屑，显得杂乱；改成一个统一的工具条和图标面包屑。
+import { Theme } from "../theme/tokens.slint";
+import { Icon, Icons } from "../components/controls.slint";
+import { ScreenUi } from "screen.slint";
+import { LiveUi } from "live_ui.slint";
+
+// One item of the toolbar: an optional icon or status dot, an optional label, a selected state.
+component Tool inherits Rectangle {
+    in property <string> label;
+    in property <string> hint: root.label;
+    in property <image> icon;
+    in property <bool> has-icon;
+    in property <color> dot: transparent;
+    in property <bool> selected;
+    in property <color> ink: root.selected ? Theme.foreground : Theme.foreground-subtle;
+    callback clicked();
+    height: 24px;
+    width: row.preferred-width;
+    border-radius: Theme.radius-sm - 2px;
+    background: root.selected ? Theme.raised : ta.has-hover ? Theme.hover : transparent;
+    animate background { duration: 120ms; }
+    accessible-role: button;
+    accessible-label: root.hint;
+    accessible-checked: root.selected;
+    accessible-action-default => {
+        root.clicked();
+    }
+    row := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 5px;
+        if root.dot != transparent: Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 6px;
+            height: 6px;
+            border-radius: 3px;
+            background: root.dot;
+        }
+        if root.has-icon: Icon {
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            size: 12px;
+            tint: root.selected ? Theme.foreground : Theme.icon-subtle;
+        }
+        if root.label != "": Text {
+            text: root.label;
+            font-size: Theme.ui-xs + 1px;
+            font-weight: root.selected ? Theme.weight-semibold : 400;
+            color: root.ink;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component Divider inherits Rectangle {
+    width: 1px;
+    height: 14px;
+    background: Theme.border;
+}
+
+export component LiveHeader inherits VerticalLayout {
+    in property <bool> screen;
+    // 修复：窄的 Live 组件里工具条被裁掉（"Live" 只剩一半）；窄时只显示图标和圆点。
+    property <bool> compact: root.width < 480px;
+    // Colour of what happened last: edited green, about to change amber, read accent, idle grey.
+    property <color> tone: root.screen ? (ScreenUi.busy ? Theme.destructive : Theme.icon-subtlest) : LiveUi.editing ? Theme.warning : LiveUi.action == "edit" ? Theme.success : LiveUi.action == "pending" ? Theme.warning : LiveUi.action == "read" ? Theme.accent-fg : Theme.icon-subtlest;
+    // 修复：标题被裁掉一截；标题和说明行用固定行高（把手的空间由网格的 GridUi.header 统一留出）。
+    HorizontalLayout {
+        height: 46px;
+        padding-top: 2px;
+        padding-bottom: 4px;
+        padding-left: 12px;
+        padding-right: 8px;
+        spacing: 10px;
+        // Status badge: the action's icon on a soft wash of its colour.
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 26px;
+            height: 26px;
+            border-radius: 8px;
+            background: root.tone.with-alpha(0.14);
+            Icon {
+                source: root.screen ? Icons.monitor : LiveUi.editing || LiveUi.action == "edit" ?Icons.pencil : LiveUi.action == "pending" ? Icons.triangle-alert : LiveUi.action == "read" ? Icons.eye : Icons.file-code;
+                size: 13px;
+                tint: root.tone;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 1px;
+            Text {
+                height: 18px;
+                vertical-alignment: center;
+                text: root.screen ? (ScreenUi.has-shot ? (ScreenUi.agent-name != "" ? ScreenUi.agent-name : @tr("Agent")) : @tr("Computer use")) : LiveUi.path == "" ? @tr("Waiting for the agent to open a file") : LiveUi.name;
+                font-family: !root.screen && LiveUi.path != "" ? Theme.mono-font : Theme.ui-font;
+                font-size: Theme.ui-caption;
+                font-weight: Theme.weight-semibold;
+                color: Theme.foreground;
+                overflow: elide;
+            }
+            if root.screen && ScreenUi.has-shot && ScreenUi.log.length > 0: Text {
+                text: @tr("On this computer") + " · " + ScreenUi.log[0].kind + " " + ScreenUi.log[0].text;
+                height: 15px;
+                font-size: Theme.ui-xs + 1px;
+                color: Theme.foreground-subtlest;
+                overflow: elide;
+            }
+            if !root.screen && LiveUi.path != "": Text {
+                text: LiveUi.editing ? @tr("Editing") + (LiveUi.edit-dirty ? " · " + @tr("unsaved changes") : "") + (LiveUi.edit-note != "" ? " · " + LiveUi.edit-note : "") : (LiveUi.who != "" ? LiveUi.who + " · " : "") + (LiveUi.action == "edit" ? @tr("Edited") : LiveUi.action == "pending" ? @tr("About to change") : LiveUi.action == "read" ? @tr("Reading") : @tr("Opened")) + (LiveUi.note != "" ? " · " + LiveUi.note : "");
+                height: 15px;
+                font-size: Theme.ui-xs + 1px;
+                color: Theme.foreground-subtlest;
+                overflow: elide;
+            }
+        }
+        // One toolbar instead of three separate buttons.
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            height: 30px;
+            width: bar.preferred-width;
+            border-radius: Theme.radius-sm;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+            bar := HorizontalLayout {
+                padding: 2px;
+                spacing: 2px;
+                // Code / Screen: only offered when the session can use the computer (or a screenshot is held).
+                if ScreenUi.available || ScreenUi.has-shot: Tool {
+                    label: root.compact ? "" : @tr("Code");
+                    hint: @tr("Code");
+                    has-icon: true;
+                    icon: Icons.code;
+                    selected: LiveUi.view == "code";
+                    clicked => {
+                        LiveUi.view = "code";
+                    }
+                }
+                if ScreenUi.available || ScreenUi.has-shot: Tool {
+                    label: root.compact ? "" : @tr("Screen");
+                    hint: @tr("Screen");
+                    has-icon: true;
+                    icon: Icons.monitor;
+                    selected: LiveUi.view == "screen";
+                    clicked => {
+                        LiveUi.view = "screen";
+                    }
+                }
+                if (ScreenUi.available || ScreenUi.has-shot) && !root.screen: Divider {
+                    y: (parent.height - self.height) / 2;
+                }
+                // Edit the shown file; while editing, Save (Ctrl+S) and Cancel instead.
+                if !root.screen && LiveUi.can-edit && !LiveUi.editing && LiveUi.path != "": Tool {
+                    label: root.compact ? "" : @tr("Edit");
+                    hint: @tr("Edit this file");
+                    has-icon: true;
+                    icon: Icons.pencil;
+                    clicked => {
+                        LiveUi.edit-start();
+                    }
+                }
+                if !root.screen && LiveUi.editing: Tool {
+                    label: root.compact ? "" : @tr("Save");
+                    hint: @tr("Save (Ctrl+S)");
+                    has-icon: true;
+                    icon: Icons.check;
+                    selected: LiveUi.edit-dirty;
+                    ink: LiveUi.edit-dirty ? Theme.success : Theme.foreground-subtle;
+                    clicked => {
+                        LiveUi.edit-save(LiveUi.edit-text);
+                    }
+                }
+                if !root.screen && LiveUi.editing: Tool {
+                    label: root.compact ? "" : @tr("Cancel");
+                    hint: @tr("Close the editor without saving");
+                    has-icon: true;
+                    icon: Icons.x;
+                    clicked => {
+                        LiveUi.edit-cancel();
+                    }
+                }
+                if !root.screen && (LiveUi.editing || (LiveUi.can-edit && LiveUi.path != "")): Divider {
+                    y: (parent.height - self.height) / 2;
+                }
+                if !root.screen: Tool {
+                    hint: @tr("Follow subagents");
+                    has-icon: true;
+                    icon: Icons.bot;
+                    selected: LiveUi.follow-subagents;
+                    clicked => {
+                        LiveUi.follow-subagents = !LiveUi.follow-subagents;
+                    }
+                }
+                // Live (following, green dot) or Paused (play to resume).
+                Tool {
+                    label: root.compact ? "" : LiveUi.follow ? @tr("Live") : @tr("Paused");
+                    hint: LiveUi.follow ? @tr("Pause following") : @tr("Follow the agent");
+                    dot: LiveUi.follow ? Theme.success : transparent;
+                    has-icon: !LiveUi.follow;
+                    icon: Icons.play;
+                    ink: LiveUi.follow ? Theme.success : Theme.foreground-subtle;
+                    clicked => {
+                        LiveUi.set-follow(!LiveUi.follow);
+                    }
+                }
+            }
+        }
+    }
+    // Trail: the files this turn touched, oldest first, as breadcrumbs; click one to look at it.
+    if !root.screen && LiveUi.trail.length > 1: Rectangle {
+        height: 28px;
+        clip: true;
+        // 修复：文件较多或组件较窄时面包屑被右边裁掉，看不到当前文件；溢出时整行靠右，最新的文件始终可见。
+        crumbs := HorizontalLayout {
+            x: min(0px, parent.width - self.preferred-width);
+            width: self.preferred-width;
+            padding-left: 10px;
+            padding-right: 12px;
+            spacing: 0px;
+            alignment: start;
+            for f[i] in LiveUi.trail: HorizontalLayout {
+                spacing: 0px;
+                if i > 0: Icon {
+                    y: (parent.height - self.height) / 2;
+                    source: Icons.chevron-right;
+                    size: 10px;
+                    tint: Theme.icon-subtlest;
+                }
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: 20px;
+                    width: crumb.preferred-width + 12px;
+                    border-radius: Theme.radius-sm - 2px;
+                    background: cta.has-hover ? Theme.hover : transparent;
+                    accessible-role: button;
+                    accessible-label: f.path;
+                    accessible-action-default => {
+                        LiveUi.open(f.path, 0);
+                    }
+                    crumb := Text {
+                        text: f.name;
+                        font-family: Theme.mono-font;
+                        font-size: Theme.ui-xs + 1px;
+                        font-weight: f.current ? Theme.weight-semibold : 400;
+                        color: f.current ? Theme.foreground : Theme.foreground-subtlest;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    // The file on screen gets a short underline in the status colour.
+                    if f.current: Rectangle {
+                        x: 6px;
+                        y: parent.height - 2px;
+                        width: parent.width - 12px;
+                        height: 2px;
+                        border-radius: 1px;
+                        background: root.tone;
+                    }
+                    cta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            LiveUi.open(f.path, 0);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

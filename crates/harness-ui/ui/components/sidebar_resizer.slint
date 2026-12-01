@@ -3,6 +3,8 @@ import { Theme } from "../theme/tokens.slint";
 // Sidebar resize handle (ZCode: drag the sidebar edge; 200-420px). Width is UI-local.
 export component SidebarResizer inherits Rectangle {
     in-out property <length> sidebar-w;
+    // The sidebar sits on the right (Look.sidebar-right): dragging left widens it.
+    in property <bool> mirrored;
     width: 6px;
     border-radius: 3px;
     accessible-role: AccessibleRole.slider;
@@ -22,7 +24,7 @@ export component SidebarResizer inherits Rectangle {
         mouse-cursor: ew-resize;
         moved => {
             if self.pressed {
-                root.sidebar-w = clamp(root.sidebar-w + self.mouse-x - self.pressed-x, 200px, 420px);
+                root.sidebar-w = clamp(root.sidebar-w + (root.mirrored ? -1 : 1) * (self.mouse-x - self.pressed-x), 200px, 420px);
             }
         }
     }

@@ -21,7 +21,8 @@ impl PathRevealer for SystemPathRevealer {
         tracing::debug!(path = %path.display(), "revealing path in File Explorer");
 
         // Explorer expects `/select,<path>` as a single argument.
-        let selector = format!("/select,{}", path.display());
+        // 修复：`C:/x/a.pdf` 这种正斜杠路径 explorer 认不出，会打开默认文件夹；统一成反斜杠。
+        let selector = format!("/select,{}", path.display().to_string().replace('/', "\\"));
         let mut child = Command::new("explorer")
             .arg(selector)
             .spawn()

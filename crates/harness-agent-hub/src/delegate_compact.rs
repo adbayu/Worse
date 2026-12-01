@@ -4,7 +4,7 @@
 
 use serde_json::{json, Value};
 
-pub(crate) const DETAILS: &str = "Tool details. delegate: runs task as one turn of a subagent session in the same project folder; the user watches it in Harness. The subagent does not see this conversation, so put every needed detail (files, goal, constraints, expected output) in task. agent is an id from list_agents (omit it to let Harness pick). Without background it waits and returns the answer; with background true it returns the subagent's session id at once and the answer arrives later as a new message, so do not poll. Several subagents run at once (the user sets the limit in Harness); give them different files. Pass session_id to continue an earlier subagent. subagent_message(session_id, text, interrupt): queue more instructions; interrupt true stops its current turn first. subagent_wait(session_ids, timeout_s): only when you need a result inside the current turn. claim_paths(paths, note) before editing files, release_paths(paths) when done. notify_parent(text): a short note to the agent that delegated your task.";
+pub(crate) const DETAILS: &str = "Tool details. delegate: runs task as one turn of a subagent session in the same project folder; the user watches it in Harness. The subagent does not see this conversation, so put every needed detail (files, goal, constraints, expected output) in task. agent is an id from list_agents (omit it to let Harness pick). Without background it waits and returns the answer; with background true it returns the subagent's session id at once and the answer arrives later as a new message, so do not poll. Several subagents run at once (the user sets the limit in Harness); give them different files. Pass session_id to continue an earlier subagent. subagent_message(session_id, text, interrupt): queue more instructions; interrupt true stops its current turn first. subagent_wait(session_ids, timeout_s): only when you need a result inside the current turn. claim_paths(paths, note) before editing files, release_paths(paths) when done. notify_parent(text): a short note to the agent that delegated your task. message_peer(session, text): a note to another Harness session working in the same folder (omit session for all running ones); claim_paths and release_paths results list those sessions and their notes to you.";
 
 fn tool(name: &str, description: &str, properties: &Value, required: &[&str]) -> Value {
     json!({
@@ -63,7 +63,13 @@ pub(crate) fn tools(child: bool) -> Value {
             &[]
         ),
         claim,
-        release
+        release,
+        tool(
+            "message_peer",
+            "Message a sibling session.",
+            &json!({"session": s, "text": s}),
+            &["text"]
+        )
     ])
 }
 

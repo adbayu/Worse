@@ -34,10 +34,7 @@ impl Adapter {
         text: String,
         context: Vec<api::ContextItem>,
     ) {
-        let first = self
-            .view
-            .as_ref()
-            .is_some_and(|v| v.id.0 == session && v.turns.is_empty());
+        let first = self.views.get(&session).is_some_and(|v| v.turns.is_empty());
         let title = if first { prompt_title(&text) } else { None };
         let request = self.send_request(session.clone(), agent, text, context);
         if let Err(error) = self.core.send_message(request).await {
@@ -79,9 +76,10 @@ impl Adapter {
         text: String,
         context: Vec<api::ContextItem>,
     ) {
+        let issued = super::steer_epoch_of(&self.steer_epoch, &session);
+        let key = session.clone();
         let request = self.send_request(session, agent, text, context);
-        let issued = self.steer_epoch.load(std::sync::atomic::Ordering::SeqCst);
-        if self.steer_tx.send((issued, request)).is_err() {
+        if self.steer_tx.send((key, issued, request)).is_err() {
             self.emit(Event::Error("steer: the steering worker stopped".into()));
         }
     }
@@ -99,7 +97,7 @@ impl Adapter {
         // hub 可能不为排队中被移除的回合发事件，所以本地同步移除。
         // 修复：之后到达的该回合 TurnFinished 已不在队列里，会走正常结束路径，把正在运行的回合标记为结束
         // （Stop 按钮消失）；记录已取消的回合，其 TurnFinished 到达时直接忽略。
-        if let Some(view) = self.view.as_mut().filter(|v| v.id.0 == session) {
+        if let Some(view) = self.views.get_mut(&session) {
             if view.dequeue(&turn).is_some() {
                 view.cancelled.insert(turn);
                 let items = view.queue_items();
@@ -129,20 +127,18 @@ impl Adapter {
         }
     }
 
-    /// Hub turn of `item` in the opened session `session`.
+    /// Hub turn of `item` in the live session `session` (main or pane).
     pub(super) fn turn_of(&self, session: &str, item: ItemId) -> Result<api::TurnId, ApiError> {
-        self.view
-            .as_ref()
-            .filter(|v| v.id.0 == session)
+        self.views
+            .get(session)
             .and_then(|v| v.item_turn.get(&item).cloned())
             .ok_or_else(|| ApiError::NotFound(format!("item {item} of session {session}")))
     }
 
-    /// Item lookup of the opened session for find hits: turn → (user, reply) and tool call → item.
+    /// Item lookup of a live session for find hits: turn → (user, reply) and tool call → item.
     pub(super) fn find_targets(&self, session: &str) -> FindTargets {
-        self.view
-            .as_ref()
-            .filter(|v| v.id.0 == session)
+        self.views
+            .get(session)
             .map(|v| FindTargets {
                 turns: v
                     .turns

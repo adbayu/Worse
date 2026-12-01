@@ -187,6 +187,9 @@ pub struct Config {
     /// note in the first prompt.
     pub graph: bool,
     pub concise: bool,
+    /// Characters of earlier turns handed to an agent that joins (or rejoins) the conversation
+    /// ([`crate::catchup::history_budget`]; 0 = default).
+    pub handover: u32,
 }
 
 impl Default for Config {
@@ -196,6 +199,7 @@ impl Default for Config {
             capture: true,
             graph: true,
             concise: true,
+            handover: 0,
         }
     }
 }

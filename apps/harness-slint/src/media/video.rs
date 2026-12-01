@@ -1,6 +1,6 @@
 //! Video playback without a webview: `ffmpeg` decodes RGBA frames into a pipe, a reader thread paces them by the
-//! wall clock and hands the newest one to the UI thread; `ffplay -nodisp` plays the sound track. Pause and seek
-//! stop both processes and start them again at the new position, which keeps sound and picture in step.
+//! wall clock and hands the newest one to the UI thread; `audio.rs` plays the sound track. Pause and seek stop
+//! both and start them again at the new position, which keeps sound and picture in step.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -41,18 +41,14 @@ pub(crate) fn out_size(info: &Info) -> (u32, u32) {
 struct Run {
     stop: Arc<AtomicBool>,
     video: Child,
-    audio: Option<Child>,
 }
 
 impl Drop for Run {
     fn drop(&mut self) {
+        // The sound thread sees `stop` and ends its own ffmpeg.
         self.stop.store(true, Ordering::SeqCst);
         let _ = self.video.kill();
         let _ = self.video.wait();
-        if let Some(audio) = self.audio.as_mut() {
-            let _ = audio.kill();
-            let _ = audio.wait();
-        }
     }
 }
 
@@ -123,28 +119,10 @@ impl Player {
             .stdout
             .take()
             .ok_or_else(|| "ffmpeg has no output".to_owned())?;
-        let audio = if still {
-            None
-        } else {
-            probe::tool("ffplay").and_then(|ffplay| {
-                let at = format!("{:.3}", self.pos);
-                probe::command(ffplay)
-                    .args([
-                        "-nodisp",
-                        "-autoexit",
-                        "-vn",
-                        "-loglevel",
-                        "quiet",
-                        "-ss",
-                        &at,
-                    ])
-                    .arg(&self.path)
-                    .stdout(Stdio::null())
-                    .spawn()
-                    .ok()
-            })
-        };
         let stop = Arc::new(AtomicBool::new(false));
+        if !still {
+            super::audio::start(&self.path, self.pos, stop.clone());
+        }
         let origin = Instant::now();
         let (start_pos, fps) = (self.pos, self.info.fps);
         let frame_len = (width as usize) * (height as usize) * 4;
@@ -166,7 +144,7 @@ impl Player {
             );
         });
         self.started = (!still).then_some(origin);
-        self.run = Some(Run { stop, video, audio });
+        self.run = Some(Run { stop, video });
         Ok(())
     }
 

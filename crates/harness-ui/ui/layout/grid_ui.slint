@@ -1,0 +1,249 @@
+// Grid layout (Look.grid): the window below the top bar is a 12×12 grid of widgets (sessions, chat,
+// files, terminal, git, live, overview, work). Drag a widget by its header, resize it from any edge or corner,
+// close it, or add it back from the top bar's layout menu. Rust (`grid_layout.rs`) owns the placement, rejects
+// a drop on a taken spot and saves the layout in `appearance.gridLayout`.
+import { AgentRow, ChatItem, PermOption, QueueRow } from "../models.slint";
+import { OptionRow } from "../chat/dock_ui.slint";
+import { PlanLimit, PlanSimple } from "../chat/chat_types.slint";
+
+export struct GridCell {
+    id: string,
+    title: string,
+    shown: bool,
+    col: int,
+    row: int,
+    w: int,
+    h: int,
+    // Chat widgets: 1 the main chat, 2..4 an extra chat pinned to the session `pin`; 0 other widgets.
+    slot: int,
+    pin: string,
+}
+
+// One message in an extra chat widget (the tail of its session, read-only).
+export struct PeekLine {
+    user: bool,
+    text: string,
+}
+
+// A choice in an extra chat (model) or an attached file: `id` goes back to Rust, `label` is shown, `marked` is
+// the current model / an image attachment.
+export struct PeekOption {
+    id: string,
+    label: string,
+    marked: bool,
+}
+
+// What the main composer reads from `DockUi`, per extra chat (same meaning, see `chat/dock_ui.slint`).
+export struct PaneDock {
+    modes: [OptionRow],
+    models: [OptionRow],
+    efforts: [OptionRow],
+    mode: string,
+    model: string,
+    effort: string,
+    mode-name: string,
+    model-name: string,
+    effort-name: string,
+    locked: bool,
+    pending: bool,
+    machine: bool,
+    research: bool,
+    prd: bool,
+    code-mode: bool,
+    code-mode-supported: bool,
+    queue: [QueueRow],
+}
+
+// Usage ring of an extra chat: its session's context window and its agent's plan rows (`grid_layout/usage.rs`).
+export struct PaneUsage {
+    known: bool,
+    ratio: float,
+    text: string,
+    plan-active: [PlanLimit],
+    plan-current: [PlanSimple],
+}
+
+export struct PeekView {
+    cell: GridCell,
+    session: string,
+    agent: string,
+    running: bool,
+    // The first glance arrived.
+    loaded: bool,
+    lines: [PeekLine],
+    // Full live chat of the session (`bridge/panes.rs`): its transcript, permission request and queue.
+    live: bool,
+    chat: [ChatItem],
+    paused: bool,
+    queued: int,
+    perm-visible: bool,
+    perm-request: int,
+    perm-title: string,
+    perm-detail: string,
+    perm-options: [PermOption],
+    // The session's agent (id) for the agent picker, its mode / model / effort pickers and queue (`dock`), and
+    // files attached to the next message (names shown as chips).
+    sticky: string,
+    dock: PaneDock,
+    usage: PaneUsage,
+    files: [PeekOption],
+}
+
+export global GridUi {
+    // Widgets on the grid (frames) and the ones that can be added back.
+    in property <[GridCell]> widgets;
+    in property <[GridCell]> hidden;
+    // Extra chat widgets (`grid_layout/chats.rs`).
+    in property <[PeekView]> peeks;
+    // Linking: the session row / chat slot under the pointer lights up its partner.
+    in-out property <string> hover-session;
+    in-out property <int> hover-slot;
+    // A session row being dragged onto the grid: its id, title and the pointer (window coordinates).
+    in-out property <string> link-id;
+    in-out property <string> link-title;
+    in-out property <length> link-x;
+    in-out property <length> link-y;
+    // Top-left of the grid area in window coordinates, written by the desk.
+    in-out property <length> desk-x;
+    in-out property <length> desk-y;
+    // Session dropped on grid cell (col, row): a chat widget shows it (or a new one is made there).
+    callback link(string, int, int);
+    // Ctrl+click / middle click on a session row: show it in a new chat widget.
+    callback open-new(string);
+    // "Open" on an extra chat: it becomes the main chat (the two swap).
+    callback focus(string);
+    // Prompt typed in an extra chat: sent to its session (session, text) with that session's own agent.
+    callback send-to(string, string);
+    // Timer while extra chats are on the grid: refresh their glances.
+    callback refresh-peeks();
+    // Extra chat under the pointer (its session): chat row actions (expand a tool, copy…) apply to it.
+    in-out property <string> pane;
+    // Permission answer in an extra chat: session, request, option id ("" = deny once).
+    callback pane-permission(string, int, string);
+    // Stop the running turn of an extra chat's session.
+    callback pane-stop(string);
+    // A link clicked in an extra chat.
+    callback open-link(string);
+    // Mode / model / effort picked in an extra chat (session, "mode" | "model" | "effort", option id; the same ids
+    // as `DockUi.pick-option`, including "harness:research" / "harness:prd" / "harness:codemode" / "harness:machine").
+    callback pane-pick(string, string, string);
+    // Queued message of an extra chat: (session, "steer" | "remove", id); reorder by delta rows.
+    callback pane-queue(string, string, string);
+    callback pane-queue-move(string, string, int);
+    // Send while editing a queued message (session, id, text): false when it already started (send it as new).
+    callback pane-queue-edit(string, string, string) -> bool;
+    // Whiteboard whose drawing is attached to an extra chat (session).
+    callback pane-whiteboard(string);
+    // Seconds the session's running turn has been going, -1 when unknown (working line).
+    callback pane-turn-secs(string) -> int;
+    // Steer from an extra chat's composer: (session, text) runs right after the current turn.
+    callback pane-steer(string, string);
+    // Attach files to an extra chat's next message (file picker); Ctrl+V pastes a clipboard image (false = no
+    // image, the text paste proceeds); remove the attachment at an index.
+    callback pane-attach(string);
+    callback pane-paste(string) -> bool;
+    callback pane-unattach(string, int);
+    // Agents for an extra chat's agent chip (same list as the main composer) and the pick (session, agent id).
+    in property <[AgentRow]> agents;
+    callback pane-agent(string, string);
+    // Placement per widget kind (`shown` false when it is not on the grid).
+    in property <GridCell> sessions;
+    in property <GridCell> chat;
+    in property <GridCell> files;
+    in property <GridCell> terminal;
+    in property <GridCell> git;
+    in property <GridCell> live;
+    in property <GridCell> overview;
+    in property <GridCell> work;
+    in property <int> cols: 12;
+    in property <int> rows: 12;
+    // Size of the grid area, written by the desk.
+    in-out property <length> desk-w: 800px;
+    in-out property <length> desk-h: 600px;
+    // Widget being dragged by its header / resized from an edge, and the offset so far (a left or top edge
+    // moves the origin by size-dx/dy and changes the size by the opposite amount).
+    in-out property <string> drag-id;
+    in-out property <length> drag-dx;
+    in-out property <length> drag-dy;
+    in-out property <string> size-id;
+    in-out property <length> size-dx;
+    in-out property <length> size-dy;
+    in-out property <length> size-dw;
+    in-out property <length> size-dh;
+    // A short message ("That spot is taken…"); the overlay clears it after a few seconds.
+    in-out property <string> toast;
+    out property <length> gap: 8px;
+    // No permanent per-widget topbar: widgets use their full height and drag/close via a hover pill in GridOverlay.
+    // 修复：内容从组件最顶端开始时，顶部中间的拖动把手压在搜索框/标题上（Files、Live）；所有组件顶部统一留出把手条。
+    out property <length> header: 14px;
+    callback moved(string, int, int);
+    // id, col, row, w, h.
+    callback resized(string, int, int, int, int);
+    callback close(string);
+    callback add(string);
+    callback reset();
+
+    // Colour of a chat slot, shared by the widget edge and the session row it shows.
+    pure public function slot-color(slot: int) -> color {
+        slot == 1 ? #5b8cff : slot == 2 ? #34c28a : slot == 3 ? #f2a33a : slot == 4 ? #b07cff : transparent
+    }
+    // The pointer of a session drag is over the grid, and the cell under it.
+    pure public function link-over() -> bool {
+        root.link-x >= root.desk-x && root.link-x < root.desk-x + root.desk-w && root.link-y >= root.desk-y && root.link-y < root.desk-y + root.desk-h
+    }
+    pure public function link-col() -> int {
+        clamp(floor((root.link-x - root.desk-x) / root.cw()), 0, root.cols - 1)
+    }
+    pure public function link-row() -> int {
+        clamp(floor((root.link-y - root.desk-y) / root.ch()), 0, root.rows - 1)
+    }
+    // A widget edge lit for linking: its session row is hovered, it is hovered itself, or a drag is over it.
+    pure public function lit(c: GridCell) -> bool {
+        c.slot > 0 && (c.slot == root.hover-slot || (c.pin != "" && c.pin == root.hover-session) || (root.link-id != "" && root.link-over() && root.link-col() >= c.col && root.link-col() < c.col + c.w && root.link-row() >= c.row && root.link-row() < c.row + c.h))
+    }
+    pure public function cw() -> length {
+        (root.desk-w + root.gap) / max(1, root.cols)
+    }
+    pure public function ch() -> length {
+        (root.desk-h + root.gap) / max(1, root.rows)
+    }
+    pure public function x(c: GridCell) -> length {
+        c.col * root.cw() + (c.id == root.drag-id ? root.drag-dx : 0px) + (c.id == root.size-id ? root.size-dx : 0px)
+    }
+    pure public function y(c: GridCell) -> length {
+        c.row * root.ch() + (c.id == root.drag-id ? root.drag-dy : 0px) + (c.id == root.size-id ? root.size-dy : 0px)
+    }
+    pure public function w(c: GridCell) -> length {
+        max(root.cw() - root.gap, c.w * root.cw() - root.gap + (c.id == root.size-id ? root.size-dw : 0px))
+    }
+    pure public function h(c: GridCell) -> length {
+        max(48px, c.h * root.ch() - root.gap + (c.id == root.size-id ? root.size-dh : 0px))
+    }
+    // The widget's content, below its header.
+    pure public function body-y(c: GridCell) -> length {
+        root.y(c) + root.header
+    }
+    pure public function body-h(c: GridCell) -> length {
+        root.h(c) - root.header
+    }
+    // Grid cell a dragged widget would land on.
+    pure public function drop-col(c: GridCell) -> int {
+        clamp(round(root.x(c) / root.cw()), 0, root.cols - c.w)
+    }
+    pure public function drop-row(c: GridCell) -> int {
+        clamp(round(root.y(c) / root.ch()), 0, root.rows - c.h)
+    }
+    // Cell and size a resized widget would get: both edges snap to the nearest grid line.
+    pure public function size-col(c: GridCell) -> int {
+        clamp(round(root.x(c) / root.cw()), 0, c.col + c.w - 1)
+    }
+    pure public function size-row(c: GridCell) -> int {
+        clamp(round(root.y(c) / root.ch()), 0, c.row + c.h - 1)
+    }
+    pure public function drop-w(c: GridCell) -> int {
+        clamp(round((root.x(c) + root.w(c) + root.gap) / root.cw()) - root.size-col(c), 1, root.cols - root.size-col(c))
+    }
+    pure public function drop-h(c: GridCell) -> int {
+        clamp(round((root.y(c) + root.h(c) + root.gap) / root.ch()) - root.size-row(c), 1, root.rows - root.size-row(c))
+    }
+}

@@ -35,7 +35,11 @@ pub(crate) fn load_handles(
     Ok(rows)
 }
 
-pub(crate) fn load_quota(c: &Connection) -> Result<HashMap<AgentId, QuotaState>, HubError> {
+/// Loads quota rows; `codex` lists the agents with the Codex dialect (their legacy rows get a reset time).
+pub(crate) fn load_quota(
+    c: &Connection,
+    codex: &[AgentId],
+) -> Result<HashMap<AgentId, QuotaState>, HubError> {
     let migration = "migration.codexQuotaRetry.v2";
     if get_setting(c, migration)?.is_none() {
         let tx = c.unchecked_transaction()?;
@@ -83,11 +87,14 @@ pub(crate) fn load_quota(c: &Connection) -> Result<HashMap<AgentId, QuotaState>,
         set_setting(&tx, migration, "1")?;
         tx.commit()?;
     }
-    c.execute(
-        "UPDATE agent_quota SET resets_at = updated_at + ?1
-         WHERE agent_id = 'codex' AND state = 'exhausted' AND resets_at IS NULL",
-        [crate::quota::CODEX_USAGE_LIMIT_WINDOW_SECS],
-    )?;
+    // 修复：不只字面 id "codex"，所有 Codex dialect 的 agent（如额外账号）的旧记录都补上重置时间。
+    for agent in codex {
+        c.execute(
+            "UPDATE agent_quota SET resets_at = updated_at + ?1
+             WHERE agent_id = ?2 AND state = 'exhausted' AND resets_at IS NULL",
+            rusqlite::params![crate::quota::CODEX_USAGE_LIMIT_WINDOW_SECS, agent.as_str()],
+        )?;
+    }
     let mut statement = c.prepare("SELECT agent_id,state,resets_at,reason FROM agent_quota")?;
     let rows = statement
         .query_map([], |r| {
@@ -199,23 +206,26 @@ mod tests {
         connection.execute_batch(crate::store::SCHEMA)?;
         set_setting(&connection, "migration.codexQuotaRetry.v2", "1")?;
         let codex = AgentId::new("codex");
+        let codex_account = AgentId::new("codex-work");
         let other = AgentId::new("other");
         let quota = QuotaState::Exhausted {
             resets_at: None,
             reason: "usage limit".into(),
         };
-        for agent in [&codex, &other] {
+        for agent in [&codex, &codex_account, &other] {
             save_quota(&connection, agent, &quota, 100)?;
         }
 
-        let loaded = load_quota(&connection)?;
-        assert_eq!(
-            loaded.get(&codex),
-            Some(&QuotaState::Exhausted {
-                resets_at: Some(100 + crate::quota::CODEX_USAGE_LIMIT_WINDOW_SECS),
-                reason: "usage limit".into(),
-            })
-        );
+        let loaded = load_quota(&connection, &[codex.clone(), codex_account.clone()])?;
+        for agent in [&codex, &codex_account] {
+            assert_eq!(
+                loaded.get(agent),
+                Some(&QuotaState::Exhausted {
+                    resets_at: Some(100 + crate::quota::CODEX_USAGE_LIMIT_WINDOW_SECS),
+                    reason: "usage limit".into(),
+                })
+            );
+        }
         assert_eq!(loaded.get(&other), Some(&quota));
         Ok(())
     }

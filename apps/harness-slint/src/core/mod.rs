@@ -27,3 +27,14 @@ use std::path::PathBuf;
 
 use harness_core_api as api;
 use serde::{Deserialize, Serialize};
+
+/// The tail of a session shown in a read-only chat widget (`Command::PeekSession`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Peek {
+    pub session: SessionId,
+    pub title: String,
+    pub agent: AgentId,
+    pub running: bool,
+    /// Last messages, oldest first: `(from the user, text)`.
+    pub lines: Vec<(bool, String)>,
+}

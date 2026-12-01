@@ -36,6 +36,7 @@ mod history;
 mod install;
 mod items;
 mod media_refs;
+mod panes;
 mod prd;
 mod pump;
 mod session;
@@ -46,11 +47,16 @@ mod work;
 use api::archive_session;
 pub use api::{
     agent_names, archive, choose_agent, install_open_folder, open_session, orchestra_agents,
-    refresh_usage_parts, request_agent_options, schedule_action, send, session_action,
-    show_earlier, teardown, transcript, workspace_path, TranscriptRow,
+    refresh_session_rows, refresh_usage_parts, request_agent_options, schedule_action, send,
+    session_action, show_earlier, teardown, transcript, workspace_path, TranscriptRow,
 };
+pub use dock::{pane_agy, pane_chosen, pane_mode_name, pane_rows};
 pub use install::install;
 use install::show_workspace;
+pub use panes::{
+    pane_permission, pane_pick, pane_queue, pane_queue_edit, pane_queue_move, pane_send_context,
+    pane_view, sync_panes, PaneShow,
+};
 pub use pump::pump;
 pub(crate) use thumbs::gallery_of;
 
@@ -170,6 +176,15 @@ fn item_id(id: ItemId) -> i32 {
 
 impl UiState {
     fn send(&self, command: Command) {
+        // 修复：会话同时作为额外聊天组件打开时，主聊天打开它之前先关掉那个视图，SessionOpened 才归主聊天。
+        if let Command::OpenSession { session } | Command::OpenSessionAll { session } = &command {
+            panes::main_opening(session);
+            if panes::forget(session) {
+                let _ = self.cmd.send(Command::ClosePane {
+                    session: session.clone(),
+                });
+            }
+        }
         // core 线程已退出只会发生在关停阶段，此时丢弃命令是正确行为。
         let _ = self.cmd.send(command);
     }
@@ -261,6 +276,7 @@ impl UiState {
         // 侧栏分区（置顶、分组、时间线）由 turns::session_rows 生成；上一个/下一个会话按显示顺序。
         let (rows, order): (Vec<SessionRow>, _) = self.session_rows();
         self.sessions.set_vec(rows);
+        crate::grid_layout::sessions_changed(&order, self.active.as_deref());
         crate::chat::sessions_changed(order, self.active.as_deref());
         let title = self
             .active
@@ -317,13 +333,25 @@ pub fn files_listed(dir: &Path, depth: i32, entries: Entries) {
     });
 }
 
-/// Installs the UI state and wires every window callback to a core command.
-/// System UI font with Simplified Chinese glyphs. Windows' default fallback picks a Japanese font for Han
-/// characters, which lacks simplified-only forms; an unknown family falls back to Slint's default.
+/// Agent IDs currently marked `Exhausted` in the UI snapshot (UI thread).
+pub fn exhausted_agents() -> std::collections::HashSet<String> {
+    let mut out = std::collections::HashSet::new();
+    with_state(|s| {
+        for agent in &s.agent_list {
+            if matches!(agent.state, AgentState::Exhausted { .. }) {
+                out.insert(agent.id.clone());
+            }
+        }
+    });
+    out
+}
+
 fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// System UI font with Simplified Chinese glyphs. Windows' default fallback picks a Japanese font for Han
+/// characters, which lacks simplified-only forms; an unknown family falls back to Slint's default.
 pub(crate) fn ui_font_family(zh: bool, choice: &str) -> &'static str {
     if !zh && choice == "inter" {
         "Inter"

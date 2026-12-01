@@ -78,7 +78,22 @@ async fn render(ctx: &HubCtx, file: AgyFile) -> ApiResult<AgyAccounts> {
         .map_err(|e| ApiError::Internal(e.to_string()))
 }
 
+async fn clear_agy_quota(ctx: &HubCtx, id: &str) {
+    ctx.agy.mark(id, false);
+    ctx.set_quota(
+        &harness_core_api::AgentId::new(crate::agy_agents::BASE_AGY),
+        harness_core_api::QuotaState::Ok,
+    )
+    .await;
+    ctx.set_quota(
+        &harness_core_api::AgentId::new(format!("{}{id}", crate::agy_agents::PREFIX)),
+        harness_core_api::QuotaState::Ok,
+    )
+    .await;
+}
+
 /// Runs one account operation and answers with the fresh list.
+#[allow(clippy::too_many_lines)]
 pub(crate) async fn run(ctx: &HubCtx, op: AgyAccountOp) -> ApiResult<AgyAccounts> {
     let store = store_of(ctx);
     if !store.available() {
@@ -131,7 +146,7 @@ pub(crate) async fn run(ctx: &HubCtx, op: AgyAccountOp) -> ApiResult<AgyAccounts
                 Box::new(move |s, f| accounts::import_live(s, f, &name, now)),
             )
             .await?;
-            ctx.agy.mark(&id, false);
+            clear_agy_quota(ctx, &id).await;
             (file, ())
         }
         AgyAccountOp::SignIn { id } => {
@@ -156,13 +171,16 @@ pub(crate) async fn run(ctx: &HubCtx, op: AgyAccountOp) -> ApiResult<AgyAccounts
                 ));
             }
             stop_agy(ctx).await;
-            ctx.agy.mark(&id, false);
-            blocking(
+            let cleared_id = id.clone();
+            let res = blocking(
                 store,
                 file,
                 Box::new(move |s, f| accounts::use_account(s, f, &id)),
             )
-            .await?
+            .await?;
+            // 修复：切换 agy 账号后同步清除 hub 里残留的限额状态。
+            clear_agy_quota(ctx, &cleared_id).await;
+            res
         }
     };
     if file != before {

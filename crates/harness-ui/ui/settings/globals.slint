@@ -3,8 +3,8 @@
 // callbacks keyed by the settings.json path ("general.showReasoning"); `rev` is passed so bindings re-evaluate when
 // Rust bumps it after a snapshot changes.
 import { SelectOption } from "parts.slint";
-import { NavEntry, DiffLine, ResRow, ResGroup, DocEntry, FormField, ShortcutRow, AgentCard, ProjectRow, ArchiveRow, SkillRow, AccountRow, AgyAccountRow, ProviderRow, ProviderPreset, VulnRow, RecallRow, GraphLabel, GraphHit } from "./settings_types.slint";
-export { NavEntry, DiffLine, ResRow, ResGroup, DocEntry, FormField, ShortcutRow, AgentCard, ProjectRow, ArchiveRow, SkillRow, AccountRow, AgyAccountRow, ProviderRow, ProviderPreset, VulnRow, RecallRow, GraphLabel, GraphHit }
+import { NavEntry, DiffLine, ResRow, ResGroup, DocEntry, FormField, ShortcutRow, AgentCard, ProjectRow, ArchiveRow, SkillRow, AccountRow, AgyAccountRow, ProviderRow, ProviderPreset, RecallRow, GraphLabel, GraphHit } from "./settings_types.slint";
+export { NavEntry, DiffLine, ResRow, ResGroup, DocEntry, FormField, ShortcutRow, AgentCard, ProjectRow, ArchiveRow, SkillRow, AccountRow, AgyAccountRow, ProviderRow, ProviderPreset, RecallRow, GraphLabel, GraphHit }
 import { RecallUi, GraphUi, DecisionUi } from "./graph_globals.slint";
 export { RecallUi, GraphUi, DecisionUi }
 
@@ -253,25 +253,6 @@ export global ProjectsUi {
     callback undo-remove();
 }
 
-export global SecurityUi {
-    in property <bool> scanning;
-    in property <bool> installed;
-    in property <string> version;
-    in property <string> status;
-    in property <string> error;
-    in property <[VulnRow]> rows;
-    in property <int> total;
-    in property <int> critical;
-    in property <int> high;
-    in property <int> medium;
-    in property <int> low;
-    in property <string> scanned-at;
-    in property <string> gate;
-    callback download();
-    callback remove();
-    callback scan();
-    callback set-gate(string);
-}
 export global ArchiveUi {
     in property <[ArchiveRow]> rows;
     in-out property <string> query;

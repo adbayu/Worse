@@ -228,8 +228,7 @@ impl UiState {
     /// Sidebar rows: Pinned, then the user groups (by position; collapsed ones show their header only), then the
     /// timeline (Today / Yesterday / …). Returns the rows and the displayed session order.
     pub(in crate::bridge) fn session_rows(&self) -> (Vec<SessionRow>, Vec<(String, String)>) {
-        let mut rows = Vec::new();
-        let mut order = Vec::new();
+        let (mut rows, mut order) = (Vec::new(), Vec::new());
         let base = |s: &crate::core::SessionSummary| {
             let (_, unit, ago) = crate::chat::timeline(s.updated_ms);
             SessionRow {
@@ -247,6 +246,7 @@ impl UiState {
                 pinned: s.pinned,
                 unread: s.unread,
                 worktree: s.branch.is_some(),
+                slot: crate::grid_layout::slot_of(&s.id, self.is_active(&s.id)),
                 ..SessionRow::default()
             }
         };

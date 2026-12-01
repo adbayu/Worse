@@ -13,7 +13,6 @@ import { OrchestraPage } from "orchestra.slint";
 import { InboxPage, SourceDialog, InboxUi } from "inbox.slint";
 import { ImportPage } from "import.slint";
 import { RemotePage } from "remote.slint";
-import { SecurityPage } from "security.slint";
 import { PerformancePage, PerformanceUi } from "performance.slint";
 
 // Nav item (design "nav · X", frame S1): 196x32, radius 8, pad [0,10], gap 10; glyph icon 12 #6B717C + label 13
@@ -27,7 +26,6 @@ export global NavIcons {
         if id == "usage" { return Icons.clock; }
         if id == "inbox" { return Icons.inbox; }
         if id == "remote" { return Icons.monitor; }
-        if id == "security" { return Icons.shield-check; }
         if id == "shortcuts" { return Icons.keyboard; }
         if id == "instructions" { return Icons.file-text; }
         if id == "memory" { return Icons.brain; }
@@ -40,6 +38,7 @@ export global NavIcons {
         if id == "archive" { return Icons.archive; }
         if id == "import" { return Icons.download; }
         if id == "performance" { return Icons.clock; }
+        if id == "debug" { return Icons.scan; }
         Icons.settings-2
     }
 }

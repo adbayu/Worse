@@ -10,9 +10,13 @@ When the user asks to spawn, use or deploy subagents, delegate work, split work 
 Do not use Codex's built-in subagent or `spawn_agent` tools for this: they create Codex-native children outside the user's Harness Orchestra. If `harness-delegate` or `delegate` is unavailable or returns an error, report that exact error; do not silently do the delegated task yourself.\n\
 </harness-subagents>";
 
-/// Identifies whether `agent` is a Codex agent.
+/// Identifies whether `agent` is a Codex agent: any id with the Codex error dialect or the Codex kind.
 pub(crate) fn is_codex(ctx: &HubCtx, agent: &AgentId) -> bool {
-    agent.as_str() == "codex" || ctx.config.agent_kinds.get(agent) == Some(&AgentKind::Codex)
+    // 修复：原先按字面 id "codex" 判断，其他 id 的 Codex agent（如额外账号）被漏掉；改按 dialect/kind 识别。
+    ctx.specs
+        .get(agent)
+        .is_some_and(|spec| spec.dialect == crate::agents::ErrorDialect::Codex)
+        || ctx.config.agent_kinds.get(agent) == Some(&AgentKind::Codex)
 }
 
 /// Adds explicit Harness delegation instructions to Codex orchestrator prompts.

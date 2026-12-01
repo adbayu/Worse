@@ -15,8 +15,8 @@ pub const NAMES: [&str; 4] = [
     "context_search",
     "context_status",
 ];
-/// Visible size from which the model is asked to fold (~40k tokens).
-const NUDGE_FROM: usize = 160_000;
+/// Visible size from which the model is asked to fold (~75k tokens, three quarters of [`VIEW_CHARS`]).
+const NUDGE_FROM: usize = VIEW_CHARS / 4 * 3;
 /// Growth between two nudges (~30k tokens).
 const NUDGE_STEP: usize = 120_000;
 const SEARCH_HITS: usize = 12;
@@ -324,7 +324,14 @@ pub fn status(folds: &Folds, messages: &[Value]) -> String {
 /// A note asking the model to fold, when the visible context has grown enough since the last one.
 pub fn nudge(folds: &mut Folds, messages: &[Value]) -> Option<String> {
     let size = folds.view_size(messages);
-    if size < NUDGE_FROM || size < folds.nudged_at + NUDGE_STEP {
+    // 修复：从 ~40k token 起每涨 ~30k 就让模型折叠一次，上下文一直被压在 35k–60k token，每次折叠都改写
+    // 后面的全部消息，提示缓存命中率从 ~95% 掉到 50%–70%。现在到预算的四分之三才提示；模型折叠回阈值
+    // 以下后重新计数，下次涨回阈值时再提示。
+    if size < NUDGE_FROM {
+        folds.nudged_at = 0;
+        return None;
+    }
+    if size < folds.nudged_at + NUDGE_STEP {
         return None;
     }
     folds.nudged_at = size;
@@ -334,8 +341,9 @@ pub fn nudge(folds: &mut Folds, messages: &[Value]) -> Option<String> {
     }
     let mut note = format!(
         "\n\n[Harness context] This conversation now takes ~{} tokens of context. Fold finished work you no \
-         longer need verbatim with context_compress (originals stay retrievable with context_search and \
-         context_decompress), then continue the task. Oldest compressible ranges:\n",
+         longer need verbatim with context_compress, all ranges in this one response so the context changes \
+         only once (originals stay retrievable with context_search and context_decompress), then continue the \
+         task. Oldest compressible ranges:\n",
         tokens(size)
     );
     for line in lines.iter().take(8) {

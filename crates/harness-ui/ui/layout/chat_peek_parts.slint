@@ -1,0 +1,88 @@
+// Small parts of the extra chat widget (`chat_peek.slint`): header buttons, composer toolbar buttons, attachment chips.
+import { Theme } from "../theme/tokens.slint";
+import { Icon, Icons } from "../components/controls.slint";
+
+// Small round header button (Stop / Open).
+export component HeadButton inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    in property <color> tint: Theme.icon-subtle;
+    callback clicked();
+    width: row.preferred-width + 16px;
+    border-radius: 12px;
+    background: bta.has-hover ? Theme.hover : Theme.foreground.with-alpha(0.06);
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => {
+        root.clicked();
+    }
+    row := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 4px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            size: 11px;
+            tint: root.tint;
+        }
+        Text {
+            text: root.label;
+            font-size: Theme.ui-xs + 1px;
+            color: Theme.foreground;
+            vertical-alignment: center;
+        }
+    }
+    bta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// An attached file or image of the next message, with a remove button.
+export component PeekChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> image;
+    callback remove();
+    width: min(160px, name.preferred-width + 44px);
+    height: 22px;
+    border-radius: 6px;
+    background: Theme.foreground.with-alpha(0.08);
+    Icon {
+        x: 6px;
+        y: (parent.height - self.height) / 2;
+        source: root.image ? Icons.image : Icons.paperclip;
+        size: 11px;
+        tint: Theme.icon-subtle;
+    }
+    name := Text {
+        x: 21px;
+        width: parent.width - 41px;
+        text: root.label;
+        font-size: Theme.ui-xs + 1px;
+        color: Theme.foreground;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Rectangle {
+        x: parent.width - 18px;
+        y: 4px;
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: xta.has-hover ? Theme.hover : transparent;
+        Icon {
+            source: Icons.x;
+            size: 9px;
+            tint: Theme.icon-subtle;
+        }
+        xta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.remove();
+            }
+        }
+    }
+}

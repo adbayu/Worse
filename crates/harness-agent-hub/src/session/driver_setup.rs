@@ -93,6 +93,7 @@ pub(super) async fn drive_setup(
     let mcp_servers = ctx
         .mcp_servers(agent, cwd, connection.mcp_capabilities(), session)
         .await;
+    log_mcp_servers(agent, &mcp_servers);
     // (native, fresh, advertisement, choices already in effect)
     let mut established: Option<(String, bool, Option<Value>, Prefs)> = None;
     if let Some((native, generation)) = handle {
@@ -148,7 +149,7 @@ pub(super) async fn drive_setup(
     } else {
         plan.own
     };
-    let strict_mode = is_codex(ctx, agent);
+    let strict_mode = crate::codex_delegate::is_codex(ctx, agent);
     let applied = match apply_prefs(&connection, &native, &target, applied, strict_mode).await {
         Ok(applied) => applied,
         Err(error) => {
@@ -171,13 +172,17 @@ pub(super) async fn drive_setup(
     })
 }
 
-/// Codex agents (any id with the codex dialect) must not run under a permission mode they refused.
-fn is_codex(ctx: &HubCtx, agent: &AgentId) -> bool {
-    ctx.specs
-        .get(agent)
-        .map_or(agent.as_str() == "codex", |spec| {
-            spec.dialect == crate::agents::ErrorDialect::Codex
+/// 修复（issue #4）：每个 MCP 服务器的工具定义都会进每次请求，记录下来便于核对上下文开销。
+fn log_mcp_servers(agent: &AgentId, mcp_servers: &Value) {
+    let names: Vec<&str> = mcp_servers
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .filter_map(|s| s.get("name").and_then(Value::as_str))
+                .collect()
         })
+        .unwrap_or_default();
+    tracing::info!(agent = %agent.as_str(), servers = ?names, "MCP servers for agent session");
 }
 
 /// Sends the set calls that bring the native session from `applied` to `target`, awaiting each before the

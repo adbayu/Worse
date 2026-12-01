@@ -14,8 +14,8 @@ use crate::agy_ops::is_agy;
 use crate::config::HubConfig;
 use crate::hub::HubCtx;
 
-const BASE_AGY: &str = "agy";
-const PREFIX: &str = "agy-account-";
+pub(crate) const BASE_AGY: &str = "agy";
+pub(crate) const PREFIX: &str = "agy-account-";
 
 /// The account an agent is pinned to, if it is an account agent.
 pub(crate) fn account_of(agent: &AgentId) -> Option<&str> {

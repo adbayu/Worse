@@ -157,7 +157,7 @@ export component ChatDock inherits HorizontalLayout {
             }
         }
         // @ / slash popup above the composer (rows from src/chat).
-        if ChatUi.mention-open && !root.perm-visible: MenuShell {
+        if ChatUi.mention-open && ChatUi.mention-pane == "" && !root.perm-visible: MenuShell {
             vertical-stretch: 0;
             if ChatUi.mention-rows.length == 0: Text {
                 height: 36px;

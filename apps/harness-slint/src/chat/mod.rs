@@ -15,6 +15,7 @@ mod links;
 mod mention;
 mod nav;
 mod palette;
+mod pane_mention;
 mod select;
 mod whiteboard;
 mod wire;
@@ -35,12 +36,13 @@ use crate::ui::{AppWindow, ChatUi, ChipRow, Labels, PaletteRow};
 pub use commands::{command, skill_count};
 pub use hooks::{
     add_work_comment, agent_commands, agent_mentions, drop_hover, dropped, exported, files_walked,
-    open_path, paste_image, pick_files, prepare_send, restore_composer, save_attachment,
-    sessions_changed, set_workspace, toast_label, toast_text,
+    open_path, paste_image, paste_image_to, pick_files, prepare_send, restore_composer,
+    save_attachment, sessions_changed, set_workspace, toast_label, toast_text,
 };
 use hooks::{attachments_dir, chip_image, remove_image_chip};
 pub use links::open_link;
 pub(crate) use links::strip_location_suffix;
+pub use whiteboard::open_for_pane as open_whiteboard_for_pane;
 pub use wire::install;
 
 /// `ZCode` `LONG_PASTE_TEXT_ATTACHMENT_CHAR_THRESHOLD` (`packages/ui/src/lib/chatAttachments.ts`).
@@ -130,7 +132,7 @@ enum Chip {
 }
 
 /// File extension → image MIME type of the formats the agents accept.
-fn image_mime(path: &str) -> Option<&'static str> {
+pub(crate) fn image_mime(path: &str) -> Option<&'static str> {
     let ext = Path::new(path)
         .extension()?
         .to_string_lossy()
@@ -171,6 +173,9 @@ struct ChatState {
     mention_targets: Vec<Target>,
     /// Byte offset where the current `@` / `/` token starts in the draft.
     mention_start: usize,
+    /// Extra chat widget (session) whose prompt box owns the popup, and its draft (`pane_mention.rs`).
+    mention_pane: Option<String>,
+    pane_draft: String,
     chips: Rc<VecModel<ChipRow>>,
     /// Chip payloads, same order as `chips`.
     chip_data: Vec<Chip>,

@@ -178,12 +178,32 @@ pub fn orchestra_agents() -> Vec<(String, String, bool)> {
     out
 }
 
+/// Rebuilds the sidebar rows (a grid chat widget was linked to a session or closed). Deferred to the next
+/// event-loop turn when the bridge is busy.
+pub fn refresh_session_rows() {
+    let busy = STATE.with(|cell| match cell.try_borrow_mut() {
+        Ok(mut guard) => {
+            if let Some(state) = guard.as_mut() {
+                state.refresh_sessions();
+            }
+            false
+        }
+        Err(_) => true,
+    });
+    if busy {
+        slint::Timer::single_shot(std::time::Duration::ZERO, refresh_session_rows);
+    }
+}
+
 /// Sends one command to the core (settings pages: overview, connection test).
 pub fn send(command: Command) {
     let pending = STATE.with(|cell| match cell.try_borrow_mut() {
         Ok(mut guard) => {
-            if let Some(state) = guard.as_mut() {
-                state.send(command);
+            match guard.as_mut() {
+                Some(state) => state.send(command),
+                // 修复：启动时网格在 bridge 安装前就为钉住的会话发出 OpenPane，命令被丢弃，额外聊天一直 "Loading..."；
+                // 现在先排队，安装后由 `flush_early` 发出。
+                None => EARLY.with(|e| e.borrow_mut().push(command)),
             }
             None
         }
@@ -191,6 +211,19 @@ pub fn send(command: Command) {
     });
     if let Some(command) = pending {
         slint::Timer::single_shot(std::time::Duration::ZERO, move || send(command));
+    }
+}
+
+thread_local! {
+    /// Commands sent before `install` set up the UI state.
+    static EARLY: std::cell::RefCell<Vec<Command>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Sends the commands queued before the UI state existed (end of `install`).
+pub(super) fn flush_early() {
+    let early = EARLY.with(|e| std::mem::take(&mut *e.borrow_mut()));
+    for command in early {
+        send(command);
     }
 }
 
