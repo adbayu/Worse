@@ -108,7 +108,7 @@ jobs:
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libx11-xcb-dev \
             libxcb1-dev libxcb-randr0-dev libxcb-shm0-dev libxcb-xfixes0-dev libxrandr-dev \
             libxi-dev libxtst-dev libxdo-dev libdbus-1-dev libpipewire-0.3-dev libegl-dev \
-            libgbm-dev libgl1-mesa-dev libssl-dev
+            libgbm-dev libgl1-mesa-dev libssl-dev libasound2-dev
 
       - name: Toolchain
         run: rustup update stable
