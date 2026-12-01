@@ -7,6 +7,13 @@ impl SessionActor {
     pub(super) async fn on_inbound(&mut self, inbound: Inbound) {
         match inbound {
             Inbound::Update { native, update } => {
+                // 新功能：agent 压缩上下文后（手动、自动或空闲时），下一条提示重新带上 Harness 记忆。
+                if compaction_done(&update) {
+                    let owner = self.handles.iter().find(|(_, h)| h.native == native);
+                    if let Some(agent) = owner.map(|(agent, _)| agent.clone()) {
+                        self.recompact.insert(agent);
+                    }
+                }
                 // 命令列表可能在 session/new 之后、Ready 之前到达，此时 running.native 尚未设置；按 native 归属接收。
                 if update.get("sessionUpdate").and_then(Value::as_str)
                     == Some("available_commands_update")
@@ -231,5 +238,47 @@ impl SessionActor {
                 agent: agent.clone(),
             });
         }
+    }
+}
+
+/// A finished context compaction: the ACP `compaction_update`, or the "Compact conversation" tool call the
+/// Claude Code adapter reports instead (`_meta.jetbrains.air.contextCompaction` for AIR clients like Harness,
+/// else `_meta.claudeCode.toolName == "compact"`).
+pub(super) fn compaction_done(update: &Value) -> bool {
+    let status = update.get("status").and_then(Value::as_str);
+    if status != Some("completed") {
+        return false;
+    }
+    match update.get("sessionUpdate").and_then(Value::as_str) {
+        Some("compaction_update") => true,
+        Some("tool_call" | "tool_call_update") => {
+            let meta = update.get("_meta");
+            meta.and_then(|m| m.pointer("/jetbrains/air/contextCompaction"))
+                .is_some()
+                || meta
+                    .and_then(|m| m.pointer("/claudeCode/toolName"))
+                    .and_then(Value::as_str)
+                    == Some("compact")
+        }
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compaction_done;
+    use serde_json::json;
+
+    #[test]
+    fn spots_finished_compactions() {
+        let air = json!({"sessionUpdate": "tool_call_update", "toolCallId": "c1", "status": "completed",
+            "_meta": {"jetbrains": {"air": {"contextCompaction": {"version": 1}}}}});
+        let plain = json!({"sessionUpdate": "tool_call", "toolCallId": "c2", "status": "completed",
+            "_meta": {"claudeCode": {"toolName": "compact"}}});
+        let acp = json!({"sessionUpdate": "compaction_update", "compactionId": "c3", "status": "completed"});
+        assert!(compaction_done(&air) && compaction_done(&plain) && compaction_done(&acp));
+        let running = json!({"sessionUpdate": "compaction_update", "status": "in_progress"});
+        let other = json!({"sessionUpdate": "tool_call", "status": "completed", "_meta": {"claudeCode": {"toolName": "Bash"}}});
+        assert!(!compaction_done(&running) && !compaction_done(&other));
     }
 }

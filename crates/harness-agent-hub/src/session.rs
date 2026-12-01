@@ -171,13 +171,18 @@ pub(crate) struct SessionActor {
     steering: Option<queue::SteerFlight>,
     tasks: Vec<background::Tracked>,
     agy: Option<background::AgyTrack>,
+    /// Agents that compacted their context: their next prompt carries the memory blocks again.
+    recompact: HashSet<AgentId>,
 }
 
 const ACTOR_IDLE: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
 impl SessionActor {
     fn evictable(&self) -> bool {
-        !self.busy() && self.tasks.is_empty() && self.snapshotted.is_empty()
+        !self.busy()
+            && self.tasks.is_empty()
+            && self.snapshotted.is_empty()
+            && self.recompact.is_empty()
     }
 
     /// Loads a session from the store and starts its actor task.
@@ -237,6 +242,7 @@ impl SessionActor {
             steering: None,
             tasks: Vec::new(),
             agy: None,
+            recompact: HashSet::new(),
         };
         tokio::spawn(actor.run(rx));
         Ok(tx)

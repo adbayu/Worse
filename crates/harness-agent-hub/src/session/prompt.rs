@@ -74,6 +74,19 @@ impl SessionActor {
                 notes_pushed = true;
             }
         }
+        // 新功能：agent 压缩上下文后记忆块已被压掉，下一条提示重新注入（置顶记忆、相关记忆、会话笔记）。
+        if !fresh && self.recompact.contains(agent) {
+            push(&mut blocks, "memory", &self.memory_block().await);
+            if let Some(recall) = self.recall_block(&turn.user_text).await {
+                push(&mut blocks, "recall", &recall);
+            }
+            if !notes_pushed {
+                if let Some(notes) = self.notes_block().await {
+                    push(&mut blocks, "notes", &notes);
+                    notes_pushed = true;
+                }
+            }
+        }
         if !sizes.is_empty() {
             let total: usize = sizes.iter().map(|(_, n)| n).sum();
             tracing::info!(
