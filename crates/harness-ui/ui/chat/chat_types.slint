@@ -11,10 +11,13 @@ export struct PaletteRow {
 }
 
 // Composer attachment chip. kind: "file" (dropped or attached path) | "paste" (long paste kept out of the input).
+// An "image" chip carries its full path and, once decoded off the UI thread, a small preview in `thumb`.
 export struct ChipRow {
     kind: string,
     label: string,
     detail: string,
+    path: string,
+    thumb: image,
 }
 
 // Small preview of an image in the transcript (attached to a user message, or a file a tool read).

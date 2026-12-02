@@ -3,6 +3,7 @@ import { UsageRing } from "../components/usage_ring.slint";
 import { AgentRow, AgentTint } from "../models.slint";
 import { DockUi, PickerBar } from "./dock.slint";
 import { ChatUi } from "./globals.slint";
+import { MediaUi } from "./media_viewer.slint";
 import { AgentLogo, AgentMark } from "../components/agent_logo.slint";
 import { Button, Icon, IconButton, Icons, IconsFill, MenuItem, MenuShell, Tag } from "../components/controls.slint";
 import { SettingsUi } from "../settings/globals.slint";
@@ -81,10 +82,35 @@ export component ChipStrip inherits Rectangle {
                 accessible-label: c.kind + " " + c.label;
                 accessible-description: c.detail;
                 chip-row := HorizontalLayout {
-                    padding-left: 10px;
+                    padding-left: c.thumb.width > 0 ? 3px : 10px;
                     padding-right: 4px;
                     spacing: 6px;
-                    Icon {
+                    // Image attachment: a small preview; a click opens it in the in-app viewer.
+                    if c.thumb.width > 0: Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 22px;
+                        height: 22px;
+                        border-radius: 11px;
+                        border-width: 1px;
+                        border-color: tta.has-hover ? Theme.border-hover : Theme.border;
+                        clip: true;
+                        accessible-role: AccessibleRole.button;
+                        accessible-label: @tr("Preview {0}", c.label);
+                        Image {
+                            width: parent.width;
+                            height: parent.height;
+                            source: c.thumb;
+                            image-fit: cover;
+                            accessible-role: none;
+                        }
+                        tta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                MediaUi.view(c.path);
+                            }
+                        }
+                    }
+                    if c.thumb.width == 0: Icon {
                         source: c.kind == "paste" ? Icons.file-text : c.kind == "image" ? Icons.image : c.kind == "skill" ? Icons.wand-sparkles : Icons.paperclip;
                         size: Theme.icon-sm;
                         tint: Theme.icon-subtle;

@@ -245,6 +245,10 @@ export component MarkdownView inherits VerticalLayout {
                                 default-color: ri == 0 ? Theme.foreground-subtle : Theme.foreground;
                                 link-color: Theme.link;
                                 default-font-size: Theme.ui-base;
+                                // Table cells are not selectable text, so a plain click opens a link here.
+                                link-clicked(url) => {
+                                    root.link(url);
+                                }
                             }
                         }
                     }

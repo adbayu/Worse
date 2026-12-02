@@ -50,6 +50,8 @@ export component RichSelect inherits Rectangle {
         selection-background-color: Theme.text-selection;
         accessible-role: none;
         cursor-position-changed(p) => {
+            // A plain click (caret, no selection) on a link arms it; the release opens it (see `drag-held`).
+            root.armed = root.links.length > 0 && self.anchor-position-byte-offset == self.cursor-position-byte-offset ? root.link-under(self.cursor-position-byte-offset) : "";
             // A selection began here: blocks the pointer is dragged over from now on join it.
             if self.has-focus && self.anchor-position-byte-offset != self.cursor-position-byte-offset {
                 ChatUi.drag-begin(root.top, root.top + root.height, root.box-top, root.box-bottom);
@@ -114,6 +116,24 @@ export component RichSelect inherits Rectangle {
             root.set-joined(root.inside);
         }
     }
+    // Link under a plain click, opened on release unless the press turned into a drag selection.
+    property <string> armed;
+    // The caret lands on the link's first byte (left half of a glyph) or just past its last (right half).
+    pure function link-under(offset: int) -> string {
+        ChatUi.link-at(root.links, offset) != "" ? ChatUi.link-at(root.links, offset) : ChatUi.link-at(root.links, offset - 1)
+    }
+    property <bool> held: ChatUi.drag-held;
+    changed held => {
+        if !root.held && root.armed != "" {
+            // Ctrl+click is the overlay's (`link-overlay`); opening here too would open the link twice.
+            if !ChatUi.ctrl-held && field.anchor-position-byte-offset == field.cursor-position-byte-offset {
+                root.link(root.armed);
+                // Park the caret at the end so a second click on the same link moves it (and arms again).
+                field.set-selection-offsets(100000000, 100000000);
+            }
+            root.armed = "";
+        }
+    }
     property <bool> drag-on: ChatUi.drag-on;
     changed drag-on => {
         if !root.drag-on {
@@ -143,6 +163,9 @@ export component RichSelect inherits Rectangle {
     changed focused => {
         if !root.focused && !root.joined {
             field.clear-selection();
+        }
+        if !root.focused {
+            root.armed = "";
         }
     }
     changed msg => {

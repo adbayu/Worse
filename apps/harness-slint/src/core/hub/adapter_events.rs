@@ -146,12 +146,9 @@ impl Adapter {
             }
         };
         let effort = prefs::effort_option(&config.options);
-        // No ACP model list: fall back to the agent's `model` config option (newer Claude Code).
-        let model_option = if catalog.available.is_empty() {
-            prefs::model_option(&config.options)
-        } else {
-            None
-        };
+        // No ACP model list (newer Claude Code) or one entry per reasoning level (Codex): use the agent's `model`
+        // config option.
+        let model_option = prefs::picker_model_option(&catalog.available, &config.options);
         let locked = self.views.get(session).is_some_and(|v| v.running);
         self.emit(Event::SessionOptions {
             session: session.to_owned(),

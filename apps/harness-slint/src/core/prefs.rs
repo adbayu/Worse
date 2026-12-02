@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use harness_core_api::{AgentDefaults, AgentId, AgentOptions, ConfigOption};
+use harness_core_api::{AgentDefaults, AgentId, AgentOptions, ConfigOption, ModelInfo};
 use harness_settings::{Language, Settings as StoreSettings, ThemePref as StoreTheme};
 
 use super::{Event, ThemePref};
@@ -30,11 +30,7 @@ pub(crate) fn theme_of(settings: &StoreSettings) -> ThemePref {
 /// the first option whose ACP category is `thought_level` / `effort`.
 pub(crate) fn agent_options_event(agent: String, options: &AgentOptions) -> Event {
     let effort = effort_option(&options.config.options);
-    let model = if options.models.available.is_empty() {
-        model_option(&options.config.options)
-    } else {
-        None
-    };
+    let model = picker_model_option(&options.models.available, &options.config.options);
     Event::AgentOptions {
         agent,
         modes: options
@@ -81,6 +77,31 @@ pub(crate) fn model_option(options: &[ConfigOption]) -> Option<&ConfigOption> {
         })
 }
 
+/// The config option behind the model picker, `None` = the ACP model list. The option is used when there is no
+/// list, or when the list repeats every model once per reasoning level (Codex: `gpt-6-luna[low]`,
+/// `gpt-6-luna[medium]`, …) although the level already has its own effort picker.
+pub(crate) fn picker_model_option<'a>(
+    catalog: &[ModelInfo],
+    options: &'a [ConfigOption],
+) -> Option<&'a ConfigOption> {
+    let per_effort = || {
+        effort_option(options).is_some_and(|effort| {
+            catalog.iter().any(|model| {
+                model
+                    .id
+                    .strip_suffix(']')
+                    .and_then(|id| id.rsplit_once('['))
+                    .is_some_and(|(_, level)| effort.values.iter().any(|v| v.value == level))
+            })
+        })
+    };
+    if catalog.is_empty() || per_effort() {
+        model_option(options)
+    } else {
+        None
+    }
+}
+
 /// The effort option: id `effort`, else the first option whose ACP category is `thought_level` / `effort`.
 pub(crate) fn effort_option(options: &[ConfigOption]) -> Option<&ConfigOption> {
     options.iter().find(|o| o.id == "effort").or_else(|| {
@@ -124,4 +145,54 @@ pub(crate) fn agent_defaults(settings: &StoreSettings) -> HashMap<AgentId, Agent
             (defaults != AgentDefaults::default()).then(|| (AgentId::new(id.clone()), defaults))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod picker_tests {
+    use harness_core_api::{ConfigOption, ConfigValue, ModelInfo};
+
+    use super::picker_model_option;
+
+    fn option(id: &str, values: &[&str]) -> ConfigOption {
+        ConfigOption {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            description: None,
+            category: None,
+            current: None,
+            values: values
+                .iter()
+                .map(|v| ConfigValue {
+                    value: (*v).to_owned(),
+                    name: (*v).to_owned(),
+                    description: None,
+                })
+                .collect(),
+        }
+    }
+
+    fn catalog(ids: &[&str]) -> Vec<ModelInfo> {
+        ids.iter()
+            .map(|id| ModelInfo {
+                id: (*id).to_owned(),
+                name: (*id).to_owned(),
+                description: None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn per_effort_catalog_gives_way_to_the_model_option() {
+        let options = [
+            option("model", &["gpt-6-luna"]),
+            option("effort", &["low", "medium"]),
+        ];
+        let picked = picker_model_option(&catalog(&["gpt-6-luna[low]"]), &options);
+        assert_eq!(picked.map(|o| o.id.as_str()), Some("model"));
+        assert!(picker_model_option(&catalog(&[]), &options).is_some());
+        // A bracket that is not a reasoning level (context size) keeps the list.
+        assert!(picker_model_option(&catalog(&["sonnet[1m]"]), &options).is_none());
+        // Without a model option there is nothing to fall back to.
+        assert!(picker_model_option(&catalog(&["gpt-6-luna[low]"]), &options[1..]).is_none());
+    }
 }
